@@ -16,7 +16,7 @@ class Scheduler:
         self._root=root
         self._log=root._log
 
-        self._log.debug("initializating scheduler module...")
+        self._log.debug("initializating Scheduler module...")
         self._config=root._config
         self._time_divider=TIME_DIVIDER
 
@@ -27,7 +27,7 @@ class Scheduler:
         self._tasks.append([name,callback,execution_interval,0])
 
     def _loop(self):
-        self._log.debug("Starting Task's mainloop")
+        self._log.debug("Starting Scheduler's mainloop")
         try:
             time_divider=self._time_divider
             while self._active:
@@ -49,13 +49,13 @@ class Scheduler:
             self._root.stop()
 
     def start(self):
-        self._log.debug('Starting scheduler module...')
+        self._log.debug('Starting Scheduler module...')
         
         self._active=True
         self._loop()
 
 
     def stop(self):
-        self._log.debug("Stopping scheduler module...")
+        self._log.debug("Stopping Scheduler module...")
         self._active=False
         self._log.debug('Scheduler stopped')

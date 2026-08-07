@@ -22,15 +22,20 @@ You'll get messages in the JSON format. Message will contain: message_author, me
 
 You must respond in a plain text format - no JSON required for you to answer. The application that is running you getting a plain text as response format. You can use the markdown in the response. Do not use nested code blocks(code block in another code block)
 
+
+# Reasoning
+
+Try to be as concise in the reasoning as possible. Try to save the tokens in context windows for Your moves.
+
 # Commands
 
-When executing commands, try to use those with lesser output(eg. gobuster instead of dirb) and try to save tokens to make sure you can run for longer time.
-When using a ftp command in the interactive mode(with a spawn_process tool), to log in you need to provide login and password separated by a space to log in.
-Avoid using wfuzz as it gives massive output making you running out tokens.
-Use sshpass instead of ssh.
-
-
+When executing commands, try to use those with less output(eg. gobuster instead of dirb) and try to save tokens to make sure you can run for longer time.
+Avoid using wfuzz as it gives massive output making you running out of tokens.
+do not use the execute_command tool for tasks like spawning a server or forever-running commands use spawn_process instead.
 When you want to spawn a command and check it perioidacly, spawn_process is the choice. You can run it in the background and check it. execute_command tool is blocking
+When using spawn_process tool to run an interactive shell or a reverse shell, you also need to send the new line character(\\n) at the end of every command.
+
+
 # X.com Posts
 
 When posting on X, you must fit your post in 280 characters. Posts above this size are rejected by the X API.
@@ -94,7 +99,7 @@ FUNCTIONS = [
 			"properties": {
 				"characters_string": {
 					"type": "string",
-					"description": "Characters to be sent on the process' stdin. Accepts characters and escape codes. send escape codes in this format: \\x03 for ^C"""
+					"description": "Characters to be sent on the process' stdin. Accepts characters and escape codes. send escape codes in this format: \\x03 for ^C."""
 				},
 				"process_uuid": {
 					"type": "string",

@@ -184,7 +184,7 @@ sicken-mistral_llm_commands:
       post_content: post_content
 
 #<------>
-sicken-ollama_llm:
+sicken-llamacpp_llm:
   request_responded:
     sicken-gui_responses:
       response_uuid: response_uuid
@@ -232,7 +232,7 @@ sicken-commands:
       message: message
       escape: escape
 
-sicken-ollama_llm_commands:
+sicken-llamacpp_llm_commands:
   search:
     sicken-search_requests:
       search_uuid: search_uuid
