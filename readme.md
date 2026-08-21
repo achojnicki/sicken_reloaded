@@ -4,7 +4,7 @@
 
 > **A modular, multi-platform AI assistant with a VM agent, memory system, knowledge base, event-driven architecture, and GUI integration.**
 
-Sicken is not just another chatbot — it's an **AI companion** designed to run on your own infrastructure. With a **modular microservice architecture**, Sicken uses **RabbitMQ** for message passing, **MongoDB** for persistence, supports multiple **LLM backends** (OpenAI, DeepSeek), a **VM agent** for command execution, and even a **Native GUI**.
+Sicken is not just another chatbot — it's an **AI companion** designed to run on your own infrastructure. With a **modular microservice architecture**, Sicken uses **RabbitMQ** for message passing, **MongoDB** for persistence, a **VM agent** for command execution, and even a **Native GUI**.
 
 
 ### Internal Communication
@@ -22,7 +22,6 @@ Sicken is not just another chatbot — it's an **AI companion** designed to run 
 | Feature | Description |
 |---------|-------------|
 | 🌍 **Multi-Platform** | Runs on **Debian 12/13, macOS (Apple Silicon), Windows 11, Astra Linux** |
-| 🧠 **Multiple LLM Backends** | Supports **OpenAI** and **DeepSeek**|
 | 💾 **Persistent Memories** | Classification-based memory system with MongoDB storage |
 | 📚 **Knowledge Base** | Categorized knowledge with group-based organization |
 | 🤖 **VM Agent** | Execute commands on target machines — non-interactive & interactive (PTY) |
@@ -42,7 +41,6 @@ Sicken is not just another chatbot — it's an **AI companion** designed to run 
 |--------|------|--------|
 | `sicken-log_worker` | Centralized logging via RabbitMQ → MongoDB | ✅ Required |
 | `sicken-events` | Event broker routing messages between workers | ✅ Required |
-| `sicken-openai_llm_commands` | OpenAI-powered response generation | 🔄 Optional |
 | `sicken-deepseek_llm_commands` | DeepSeek-powered response generation | 🔄 Optional |
 | `sicken-gui` | wxPython GUI with Vtube Studio support | ✅ Required |
 | `sicken-classification` | AI classification for memory (uses OpenAI) | 🔄 Optional |
