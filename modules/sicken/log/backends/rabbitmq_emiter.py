@@ -61,7 +61,7 @@ class rabbitmq_emiter:
 	def emit(self,msg):
 		attempts=0
 
-		while attempts<3:
+		while attempts<10:
 			if self._rabbitmq_channel.is_closed or self._rabbitmq_connection.is_closed:
 				self._open_rabbitmq_connection()
 			try:		
@@ -69,6 +69,9 @@ class rabbitmq_emiter:
 				return
 				
 			except exceptions.StreamLostError:
+				self._close_rabbitmq_connection()
+
+			except exceptions.AMQPHeartbeatTimeout:
 				self._close_rabbitmq_connection()
 				
 			attempts+=1

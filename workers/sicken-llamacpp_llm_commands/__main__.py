@@ -34,7 +34,7 @@ class LlamaCpp_LLM_Commands:
 			debug=self._config.log.debug,
 			)
 
-		self._log.info('Initialising module sicken-ollama_commands worker')
+		self._log.info('Initialising module sicken-llamacpp_commands worker')
 		self._rabbitmq_conn = BlockingConnection(
 			ConnectionParameters(
 				heartbeat=0,
@@ -100,8 +100,8 @@ class LlamaCpp_LLM_Commands:
 		self._events=events(self)
 
 		self._deepseek=OpenAI(
-			api_key=self._config.ollama.api_key, 
-			base_url="http://192.168.1.160:8080/v1/",
+			api_key=self._config.llamacpp.api_key, 
+			base_url=self._config.llamacpp.base_url,
 			timeout=3600
 			)
 
@@ -120,7 +120,7 @@ class LlamaCpp_LLM_Commands:
 		self._searches={}
 		self._searches_lock=Lock()
 
-		self._log.success('Worker sicken-ollama_llm_commands initialised successfully')
+		self._log.success('Worker sicken-llamacpp_llm_commands initialised successfully')
 
 
 	def _scrape_handler(self, channel, method, properties, body):
@@ -210,13 +210,13 @@ class LlamaCpp_LLM_Commands:
 				elif message['message_author'] == 'function':
 					message_json_parsed=dumps(message['message'])
 					m={
-						"role": "tool" if self._config.ollama.use_tools_calls else "function",
+						"role": "tool" if self._config.llamacpp.use_tools_calls else "function",
 						"name": message['func_name'],
 						"content": message_json_parsed if message_json_parsed else "",
 					}
 
 						
-					if self._config.ollama.use_tools_calls:
+					if self._config.llamacpp.use_tools_calls:
 						m['type']='function_tool_output'
 						m['tool_call_id']=message['call_id']
 
@@ -265,10 +265,10 @@ class LlamaCpp_LLM_Commands:
 				"seed":self._config.sicken.seed,
 				"top_p":self._config.sicken.top_p,
 				"top_logprobs":self._config.sicken.top_logprobs,
-				"max_tokens": self._config.ollama.max_tokens,
+				"max_tokens": self._config.llamacpp.max_tokens,
 				"messages": prompt,
 			}
-			if self._config.ollama.use_tools_calls:
+			if self._config.llamacpp.use_tools_calls:
 				args['tools']=TOOLS
 			else:
 				args['functions']=FUNCTIONS

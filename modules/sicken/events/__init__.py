@@ -89,7 +89,7 @@ class events:
 		}
 		attempt=0
 
-		while attempt<3:
+		while attempt<10:
 			if self._rabbitmq_channel.is_closed or self._rabbitmq_connection.is_closed:
 				self._open_rabbitmq_connection()
 
@@ -107,6 +107,9 @@ class events:
 			
 			except exceptions.StreamLostError:
 				self._log.warning('Failed to emit event. retrying')
+				self._close_rabbitmq_connection()
+
+			except exceptions.AMQPHeartbeatTimeout:
 				self._close_rabbitmq_connection()
 
 			attempt+=1

@@ -312,8 +312,8 @@ class sicken_agent:
 					"command_uuid": command_uuid,
 					"command": cmd,
 					"exit_code": exit_code,
-					"stdout": stdout.decode('utf-8', errors="replace"),
-					"stderr": stderr.decode('utf-8', errors="replace"),
+					"stdout": stdout.decode('utf-8', errors="replace") if type(stdout) is not str else stdout,
+					"stderr": stderr.decode('utf-8', errors="replace") if type(stderr) is not str else stderr,
 					"status": "Error",
 					"status_description": "Timeout: Execution of process took too long to finish execution."
 				},

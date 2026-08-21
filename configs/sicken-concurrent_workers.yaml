@@ -12,12 +12,6 @@ sicken-events:
   uid: 7676
   gid: 7676
 
-# An OpenAI worker for Sicken. To run Sicken, at least one of the worker with suffix _llm have to be on.
-sicken-openai_llm_commands:
-  enable: false
-  workers_count: 1
-  uid: 7676
-  gid: 7676
 
 # A DeepSeek worker for Sicken. To run Sicken, at least one of the worker with suffix _llm have to be on.
 sicken-deepseek_llm_commands:
@@ -27,13 +21,13 @@ sicken-deepseek_llm_commands:
   gid: 7676
 
 sicken-llamacpp_llm_commands:
-  enable: false
+  enable: true
   workers_count: 1
   uid: 7676
   gid: 7676
 
 sicken-mistral_llm_commands:
-  enable: true
+  enable: false
   workers_count: 1
   uid: 7676
   gid: 7676
@@ -47,7 +41,7 @@ sicken-gui:
 
 # Classification mechanism, responsible for memory of Sicken.
 sicken-classification:
-  enable: true
+  enable: False 
   workers_count: 5
   uid: 7676
   gid: 7676
@@ -60,7 +54,7 @@ sicken-commands:
   gid: 7676
 
 sicken-agent_server:
-  enable: true
+  enable: false
   workers_count: 1
   uid: 7676
   gid: 7676
