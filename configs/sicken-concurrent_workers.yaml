@@ -15,18 +15,12 @@ sicken-events:
 
 # A DeepSeek worker for Sicken. To run Sicken, at least one of the worker with suffix _llm have to be on.
 sicken-deepseek_llm_commands:
-  enable: false
-  workers_count: 1
-  uid: 7676
-  gid: 7676
-
-sicken-llamacpp_llm_commands:
   enable: true
   workers_count: 1
   uid: 7676
   gid: 7676
 
-sicken-mistral_llm_commands:
+sicken-llamacpp_llm_commands:
   enable: false
   workers_count: 1
   uid: 7676
