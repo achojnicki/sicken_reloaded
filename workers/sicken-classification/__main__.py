@@ -1,10 +1,12 @@
-from sicken.config import Config
+from adistools.adisconfig import adisconfig
 
+from sicken.config import Config
 from sicken.log import Log
-from sicken.events import events
+from sicken.events_redis import events, events_listener
 from sicken.DB import DB
 from sicken.exceptions import ChatNotFoundException
 from sicken.memories import Memories
+from sicken.paths import Paths
 
 from constants import SYSTEM_MESSAGE
 
@@ -15,6 +17,7 @@ from pprint import pprint
 from pathlib import Path
 from uuid import uuid4
 from time import time
+from os import environ
 
 
 
@@ -24,39 +27,35 @@ class Classification:
 	def __init__(self):
 		self._config=Config(self)
 
+
+		self._sicken_session_uuid=environ.get("SICKEN_SESSION_UUID")
+
+		self._paths=Paths()
+		self._redis_config=adisconfig(
+			self._paths("REDIS_CONFIG_FILE")
+			)
+
 		self._log=Log(
 			parent=self,
-			rabbitmq_host=self._config.rabbitmq.host,
-			rabbitmq_port=self._config.rabbitmq.port,
-			rabbitmq_user=self._config.rabbitmq.user,
-			rabbitmq_passwd=self._config.rabbitmq.password,
+			redis_host=self._redis_config.redis.host,
+			redis_port=self._redis_config.redis.port,
+			redis_db=self._redis_config.redis.db,
+			redis_passwd=self._redis_config.redis.password,
 			debug=self._config.log.debug,
 			)
 
 
-		self._rabbitmq_conn = BlockingConnection(
-			ConnectionParameters(
-				host=self._config.rabbitmq.host,
-				port=self._config.rabbitmq.port,
-				credentials=PlainCredentials(
-					self._config.rabbitmq.user,
-					self._config.rabbitmq.password
-				)
-			)
-		)
+		self._db=DB(self)
+		self._events=events(self, session_key=self._sicken_session_uuid)
+		self._events_listener=events_listener(self, session_key=self._sicken_session_uuid)
 
-		self._classification_requests_channel = self._rabbitmq_conn.channel()
-		self._classification_requests_channel.basic_consume(
-			queue='sicken-classification_requests',
-			auto_ack=True,
-			on_message_callback=self._classification_request
-		)
+
+		self._events_listener.register_event("sicken-classification_requests", self._classification_request)
 		
 		self._openai=OpenAI(
 			api_key=self._config.deepseek.api_key, 
 			base_url="https://api.deepseek.com")
-		self._db=DB(self)
-		self._events=events(self)
+		
 
 		self._memories=Memories(self)
 		
@@ -93,10 +92,9 @@ class Classification:
 		except:
 			self._log.exception('Exception occured')
 
-	def _classification_request(self, channel, method, properties, body):
+	def _classification_request(self, message):
 		try:
 			self._log.info('Received classification request')
-			message=loads(body.decode('utf8'))
 
 			if message:
 				self._log.debug(message)
@@ -128,10 +126,8 @@ class Classification:
 			self._log.exception('Exception occured')
 
 	def start(self):
-		self._classification_requests_channel.start_consuming()
+		self._events_listener.loop()
 
-	def stop(self):
-		self._classification_requests_channel.stop_consuming()
 
 
 if __name__=="__main__":

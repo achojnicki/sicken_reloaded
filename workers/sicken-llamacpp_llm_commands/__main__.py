@@ -1,11 +1,13 @@
-from sicken.config import Config
+from adistools.adisconfig import adisconfig
 
+from sicken.config import Config
 from sicken.log import Log
-from sicken.events import events
+from sicken.events_redis import events, events_listener
 from sicken.DB import DB
 from sicken.memories import Memories
 from sicken.knowledge import Knowledge
 from sicken.exceptions import ChatNotFoundException
+from sicken.paths import Paths
 
 
 from openai import OpenAI
@@ -15,8 +17,10 @@ from pathlib import Path
 from uuid import uuid4
 from time import time, sleep
 from threading import Thread, Lock
+from os import environ
 
-from constants import SYSTEM_MESSAGE, FUNCTIONS, TOOLS,COMMAND_EXECUTE_REQUEST, COMMAND_EXECUTE_ERROR, COMMAND_EXECUTE_FEEDBACK, SPAWN_PROCESS_FEEDBACK, PROCESS_LOOKUP_FEEDBACK, SLEEP_FEEDBACK, CHARACTERS_FEEDBACK, SEARCH_FEEDBACK, SCRAPE_FEEDBACK, X_POST_FEEDBACK
+
+from constants import SYSTEM_MESSAGE, FUNCTIONS, TOOLS,COMMAND_EXECUTE_REQUEST, COMMAND_EXECUTE_ERROR, COMMAND_EXECUTE_FEEDBACK, SPAWN_PROCESS_FEEDBACK, PROCESS_LOOKUP_FEEDBACK, SLEEP_FEEDBACK, CHARACTERS_FEEDBACK, SEARCH_FEEDBACK, SCRAPE_FEEDBACK
 
 
 class LlamaCpp_LLM_Commands:
@@ -24,80 +28,36 @@ class LlamaCpp_LLM_Commands:
 
 	def __init__(self):
 		self._config=Config(self)
+		self._sicken_session_uuid=environ.get("SICKEN_SESSION_UUID")
+
+
+		self._paths=Paths()
+		self._redis_config=adisconfig(
+			self._paths("REDIS_CONFIG_FILE")
+			)
 
 		self._log=Log(
 			parent=self,
-			rabbitmq_host=self._config.rabbitmq.host,
-			rabbitmq_port=self._config.rabbitmq.port,
-			rabbitmq_user=self._config.rabbitmq.user,
-			rabbitmq_passwd=self._config.rabbitmq.password,
+			redis_host=self._redis_config.redis.host,
+			redis_port=self._redis_config.redis.port,
+			redis_db=self._redis_config.redis.db,
+			redis_passwd=self._redis_config.redis.password,
 			debug=self._config.log.debug,
 			)
 
 		self._log.info('Initialising module sicken-llamacpp_commands worker')
-		self._rabbitmq_conn = BlockingConnection(
-			ConnectionParameters(
-				heartbeat=0,
-				host=self._config.rabbitmq.host,
-				port=self._config.rabbitmq.port,
-				credentials=PlainCredentials(
-					self._config.rabbitmq.user,
-					self._config.rabbitmq.password
-				)
-			)
-		)
 
-		self._threaded_rabbitmq_conn = BlockingConnection(
-			ConnectionParameters(
-				heartbeat=0,
-				host=self._config.rabbitmq.host,
-				port=self._config.rabbitmq.port,
-				credentials=PlainCredentials(
-					self._config.rabbitmq.user,
-					self._config.rabbitmq.password
-				)
-			)
-		)
+		self._events=events(self, session_key=self._sicken_session_uuid)
+		self._events_listener=events_listener(self, session_key=self._sicken_session_uuid)
 
-		self._response_requests_channel = self._rabbitmq_conn.channel()
-		self._response_requests_channel.basic_consume(
-			queue='sicken-response_requests',
-			auto_ack=True,
-			on_message_callback=self._response_request
-		)
-		
-
-		self._agent_command_execution_response_channel = self._threaded_rabbitmq_conn.channel()
-		self._agent_command_execution_response_channel.basic_consume(
-			queue='sicken-agent_command_execution_response',
-			auto_ack=True,
-			on_message_callback=self._command_handler
-		)
-
-		self._agent_terminal_snapshot_response_channel = self._threaded_rabbitmq_conn.channel()
-		self._agent_terminal_snapshot_response_channel.basic_consume(
-			queue='sicken-agent_terminal_snapshot_response',
-			auto_ack=True,
-			on_message_callback=self._snapshot_handler
-		)
-
-		self._search_feedback_channel = self._threaded_rabbitmq_conn.channel()
-		self._search_feedback_channel.basic_consume(
-			queue='sicken-search_feedback',
-			auto_ack=True,
-			on_message_callback=self._search_handler
-		)
-
-		self._scrape_feedback_channel = self._threaded_rabbitmq_conn.channel()
-		self._scrape_feedback_channel.basic_consume(
-			queue='sicken-scrape_feedback',
-			auto_ack=True,
-			on_message_callback=self._scrape_handler
-		)
+		self._events_listener.register_event('sicken-response_requests',self._response_request, True)
+		self._events_listener.register_event('sicken-agent_command_execution_response',self._command_handler, True)
+		self._events_listener.register_event('sicken-agent_terminal_snapshot_response',self._snapshot_handler, True)
+		self._events_listener.register_event('sicken-search_feedback',self._search_handler, True)
+		self._events_listener.register_event('sicken-scrape_feedback',self._scrape_handler, True)
 
 
 		self._db=DB(self)
-		self._events=events(self)
 
 		self._deepseek=OpenAI(
 			api_key=self._config.llamacpp.api_key, 
@@ -123,8 +83,7 @@ class LlamaCpp_LLM_Commands:
 		self._log.success('Worker sicken-llamacpp_llm_commands initialised successfully')
 
 
-	def _scrape_handler(self, channel, method, properties, body):
-		message=loads(body)
+	def _scrape_handler(self, message):
 		scrape_uuid=message['scrape_uuid']
 
 		self._log.success(f'Received a scrape request\'s response. scrape_uuid: {message['scrape_uuid']}, scrape_url:{message['scrape_url']}, scrape_status: {message['scrape_status']}')
@@ -139,8 +98,7 @@ class LlamaCpp_LLM_Commands:
 
 
 
-	def _search_handler(self, channel, method, properties, body):
-		message=loads(body)
+	def _search_handler(self, message):
 		search_uuid=message['search_uuid']
 
 		self._log.success(f'Received a search request\'s response. search_uuid: {message['search_uuid']}, search_query:{message['search_query']}')
@@ -154,8 +112,7 @@ class LlamaCpp_LLM_Commands:
 				self._searches[search_uuid]['search_results']=message['search_results']
 
 
-	def _command_handler(self, channel, method, properties, body):
-		message=loads(body)
+	def _command_handler(self, message):
 		command_uuid=message['command_uuid']
 
 		self._log.success(f'Received a command execution request\'s response. command_uuid: {message['command_uuid']}, status:{message['status']}')
@@ -171,8 +128,7 @@ class LlamaCpp_LLM_Commands:
 				self._commands[command_uuid]['status_description']=message['status_description']
 
 
-	def _snapshot_handler(self, channel, method, properties, body):
-		message=loads(body)
+	def _snapshot_handler(self, message):
 		process_uuid=message['process_uuid']
 
 		self._log.success(f'Received a terminal snapshot request\'s response. process_uuid: {message['process_uuid']}')
@@ -236,11 +192,12 @@ class LlamaCpp_LLM_Commands:
 						{"role": "user", "content": dumps(message)}
 						)
 			if msg:
-				msg['memories']=dumps(self._memories._get_user_memories(
-					profile_user_name=msg['message_author'],
-					profile_platform=msg['message_source']))
-				
-				msg['knowledge']=dumps(self._knowledge._get_knowledge())
+				if self._config.sicken.include_memories:
+					msg['memories']=dumps(self._memories._get_user_memories(
+						profile_user_name=msg['message_author'],
+						profile_platform=msg['message_source']))
+				if self._config.sicken.include_knowledge:
+					msg['knowledge']=dumps(self._knowledge._get_knowledge())
 
 				self._db.add_chat_message(
 					chat_uuid=msg['chat_uuid'],
@@ -405,14 +362,6 @@ class LlamaCpp_LLM_Commands:
 					}
 				)
 
-	def _publish_x_post(self, post_content):
-		self._events.event(
-			event_name="publish_x_post",
-			event_data={
-				"post_content": post_content
-				}
-			)
-
 	def _lookup_process(self, process_uuid): 
 		with self._processes_lock:
 			self._processes[process_uuid]["received"]=False
@@ -555,26 +504,11 @@ class LlamaCpp_LLM_Commands:
 					}
 				)
 
-		elif func_name=="publish_x_post":
-			self._publish_x_post(
-				post_content=func_args['post_content']
-				)
-			
-			result=X_POST_FEEDBACK.format(post_content=func_args['post_content'])
-
-			self._events.event(
-				event_name="command_feedback",
-				event_data={
-					"message": X_POST_FEEDBACK.format(post_content=func_args['post_content']),
-					"escape": True
-					}
-				)
 		
 		return result
 
-	def _response_request(self, channel, method, properties, body):
+	def _response_request(self, message):
 		try:		
-			message=loads(body.decode('utf8'))
 			self._log.info(f'Received response request. chat_uuid: {message['chat_uuid']},')
 			
 
@@ -681,14 +615,7 @@ class LlamaCpp_LLM_Commands:
 
 
 	def start(self):
-		t=Thread(target=self._scrape_feedback_channel.start_consuming, args=[])
-		t.daemon=True
-		t.start()
-
-		self._response_requests_channel.start_consuming()
-
-	def stop(self):
-		self._response_requests_channel.stop_consuming()
+		self._events_listener.loop()
 
 
 if __name__=="__main__":

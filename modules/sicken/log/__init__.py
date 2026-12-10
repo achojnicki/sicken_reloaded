@@ -13,16 +13,18 @@ class Log(adislog_methods):
 
     def __init__(self,
                  debug:bool=False,
-                 backends:list or array=['rabbitmq_emitter'],
-                 rabbitmq_host=None,
-                 rabbitmq_port=None,
-                 rabbitmq_user=None,
-                 rabbitmq_passwd=None,
-                 rabbitmq_queue='sicken-logs',
+                 backends:list or array=['redis_emitter'],
+                 redis_host=None,
+                 redis_port=None,
+                 redis_db=None,
+                 redis_passwd=None,
+                 redis_event='logs',
                  parent=None,
                  catchall=True
                  ):
         self._parent=parent
+
+        redis_event=f"logs_{self._parent._sicken_session_uuid}"
 
         self._probes=Probes(self)
         self._backends=[]
@@ -35,14 +37,14 @@ class Log(adislog_methods):
         for a in backends:
             o=None        
             
-            if a == 'rabbitmq_emitter':
-                from .backends import rabbitmq_emiter
-                o=rabbitmq_emiter.rabbitmq_emiter(
-                    rabbitmq_host=rabbitmq_host,
-                    rabbitmq_port=rabbitmq_port,
-                    rabbitmq_user=rabbitmq_user,
-                    rabbitmq_passwd=rabbitmq_passwd,
-                    rabbitmq_queue=rabbitmq_queue
+            if a == 'redis_emitter':
+                from .backends import redis_emiter
+                o=redis_emiter.redis_emiter(
+                    _redis_host=redis_host,
+                    _redis_port=redis_port,
+                    _redis_db=redis_db,
+                    _redis_passwd=redis_passwd,
+                    _redis_event=redis_event
                     )
             
             

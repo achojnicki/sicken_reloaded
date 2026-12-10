@@ -1,8 +1,9 @@
 from sicken.config import Config
 from sicken.log import Log
 from sicken.paths import Paths
+from adistools.adisconfig import adisconfig
 
-from pika import BlockingConnection, ConnectionParameters, PlainCredentials
+from redis import Redis
 from yaml import safe_load, dump
 from json import dumps as json_dumps
 from json import loads as json_loads
@@ -12,6 +13,9 @@ from datetime import datetime
 from uuid import uuid4
 from pymongo import MongoClient
 from platform import system
+from time import sleep
+from os import environ
+
 
 class EventsException(Exception):
 	pass
@@ -28,42 +32,45 @@ class EventParentNotFound(EventsException):
 
 
 class Events:
-	project_name="sicken-events"
+	project_name="sicken-events_redis"
 	def __init__(self):
+		self._active=True
 		self._project_events={}
 		self._events=[]
 		self._destinations=[]
 
+		self._sicken_session_uuid=environ.get("SICKEN_SESSION_UUID")
 		self._config=Config(self)
+
+		self._paths=Paths()
+		self._redis_config=adisconfig(
+			self._paths("REDIS_CONFIG_FILE")
+			)
 
 		self._log=Log(
 			parent=self,
-			rabbitmq_host=self._config.rabbitmq.host,
-			rabbitmq_port=self._config.rabbitmq.port,
-			rabbitmq_user=self._config.rabbitmq.user,
-			rabbitmq_passwd=self._config.rabbitmq.password,
+			redis_host=self._redis_config.redis.host,
+			redis_port=self._redis_config.redis.port,
+			redis_db=self._redis_config.redis.db,
+			redis_passwd=self._redis_config.redis.password,
 			debug=self._config.log.debug,
+			catchall=False
 			)
 
-		self._log.info('Initialising sicken-events worker')
-		self._paths=Paths()
-
-		self._rabbitmq_connection=BlockingConnection(
-			ConnectionParameters(
-				host=self._config.rabbitmq.host,
-				port=self._config.rabbitmq.port,
-				credentials=PlainCredentials(
-					self._config.rabbitmq.user,
-					self._config.rabbitmq.password
-					)
-				))
+		self._log.info('Initialising sicken-events_redis worker')
 		
-		self._rabbitmq_channel=self._rabbitmq_connection.channel()
-		self._rabbitmq_channel.basic_consume(
-			queue='sicken-events',
-			auto_ack=True,
-			on_message_callback=self._event_request
-		)
+
+		self._redis_config=adisconfig(
+			self._paths("REDIS_CONFIG_FILE")
+			)
+
+		self._redis=Redis(
+			host=self._redis_config.redis.host,
+			port=self._redis_config.redis.port,
+			db=self._redis_config.redis.db,
+			password=self._redis_config.redis.password
+			)
+		self._pubsub=self._redis.pubsub()
 
 		self._mongo_cli=MongoClient(
 			self._config.mongo.host,
@@ -92,7 +99,7 @@ class Events:
 
 		self._metrics.insert_one(document)
 
-	def _translate_mapping(self, destination_index, event_data, event_uuid):
+	def _translate_mapping(self, destination_index, event_data, event_uuid, event_name, event_destination):
 		mapping=self._destinations[destination_index]['event_mapping']
 		data={}
 		for item in event_data:
@@ -100,6 +107,9 @@ class Events:
 				data[mapping[item]]=event_data[item]
 
 		data['event_uuid']=event_uuid
+		data['event_name']=event_name
+		data['event_destination']=event_destination
+
 		return data
 
 
@@ -140,10 +150,20 @@ class Events:
 			self._log.exception("exception occured in the events during parsing events definitions file.", as_fatal=True)
 
 
+	def build_destination(self,destination, session_key, routing_key):
+		dest=str(destination)
 
-	def _event_request(self, channel, method, properties, body):
+		if session_key:
+			dest+=f"_{session_key}"
+
+		if routing_key:
+			dest+=f"_{routing_key}"
+
+		return dest
+
+	def _event_request(self, data):
 		try:
-			message=json_loads(body.decode('utf-8'))
+			message=json_loads(data.decode('utf-8'))
 
 			if not message['event_source'] in self._project_events:
 				self._log.error(f'Got the event {message["event_name"]} from the {message["event_source"]}, but the source not found in the definitions')
@@ -159,7 +179,8 @@ class Events:
 						event_uuid=str(uuid4())
 						time=datetime.now()
 
-						self._log.info(f'Received event {event_uuid} {message["event_name"]} from the worker {message["event_source"]} to the queue {destination["event_destination"]}.')
+						if message['event_name'] != 'logs' and message['event_name']!='gui_logs':
+							self._log.info(f'Received event {event_uuid} {message["event_name"]} from the worker {message["event_source"]} to the queue {destination["event_destination"]}. session_key: {message['event_session_key']}. routing_key: {message['event_routing_key']}')
 
 						self._add_metric(
 							event_uuid=event_uuid,
@@ -170,17 +191,18 @@ class Events:
 							event_source=message['event_source']
 						)
 
-						self._rabbitmq_channel.basic_publish(
-							exchange="",
-							routing_key=destination['event_destination'],
-							body=json_dumps(
+						self._redis.publish(
+							self.build_destination(destination['event_destination'], message['event_session_key'], message['event_routing_key']),
+							json_dumps(
 								self._translate_mapping(
 									destination_index=destination_index,
 									event_data=message['event_data'],
-									event_uuid=event_uuid
+									event_uuid=event_uuid,
+									event_name=message['event_name'],
+									event_destination=destination['event_destination']
 									)
 								)
-						)
+							)
 			
 			if not found:
 				self._log.error(f'Got the {message["event_name"]} event from the {message["event_source"]}, but the event not found in definitions')
@@ -189,12 +211,22 @@ class Events:
 			self._log.exception("Error occured in events during processing an event", as_fatal=True)
 
 
+	def loop(self):
+		self._pubsub.subscribe(f'sicken-events_{self._sicken_session_uuid}')
+
+		while self._active:
+			data=self._pubsub.get_message()
+
+			if data and data['type']=='message':
+				self._event_request(data['data'])
+
+			sleep(0.01)
 
 	def start(self):
-		self._rabbitmq_channel.start_consuming()
+		self.loop()
 
 	def stop(self):
-		self._rabbitmq_channel.stop_consuming()
+		self._active=False
 
 if __name__=="__main__":
 	events=Events()

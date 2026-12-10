@@ -1,18 +1,12 @@
 agent_server:
-  host: 10.0.2.1
+  host: 10.0.3.1
   port: 9999
-  secret: asgafgfadsgdafgrearygtaerhtsaerhsrdhgbsdrgsdgr
+  secret: secret_key_change_me_before_use
 
 log:
   debug: true
     
 mongo:
-  host: localhost
+  host: 127.0.0.1
   port: 27017
   db: sicken
-
-rabbitmq:
-  host: localhost
-  port: 5672
-  user: sicken-agent
-  password: password

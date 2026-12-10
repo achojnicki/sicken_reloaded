@@ -1,10 +1,11 @@
+from adistools.adisconfig import adisconfig
+
 from sicken.log import Log
 from sicken.config import Config
-from sicken.events import events
+from sicken.paths import Paths
 
 from eventlet import wsgi, monkey_patch
 from eventlet import debug as eventlet_debug
-from pika import BlockingConnection, PlainCredentials, ConnectionParameters
 from json import loads, dumps
 from time import sleep, time
 from uuid import uuid4
@@ -13,9 +14,13 @@ from threading import Lock
 eventlet_debug.hub_prevent_multiple_readers(False)
 monkey_patch()
 
+from sicken.events_redis import events, events_listener
 from flask import Flask, render_template, request
 from flask_socketio import SocketIO
 from engineio.payload import Payload
+
+from os import environ
+
 
 
 import functools
@@ -27,13 +32,21 @@ class agent_server:
 		self.application=application
 		self.socketio=socketio
 
+		self._sicken_session_uuid=environ.get("SICKEN_SESSION_UUID")
+
+
 		self._config=Config(self)
+		self._paths=Paths()
+		self._redis_config=adisconfig(
+			self._paths("REDIS_CONFIG_FILE")
+			)
+
 		self._log=Log(
 			parent=self,
-			rabbitmq_host=self._config.rabbitmq.host,
-			rabbitmq_port=self._config.rabbitmq.port,
-			rabbitmq_user=self._config.rabbitmq.user,
-			rabbitmq_passwd=self._config.rabbitmq.password,
+			redis_host=self._redis_config.redis.host,
+			redis_port=self._redis_config.redis.port,
+			redis_db=self._redis_config.redis.db,
+			redis_passwd=self._redis_config.redis.password,
 			debug=self._config.log.debug,
 			)
 
@@ -53,65 +66,33 @@ class agent_server:
 		self._agents_lock=Lock()
 		self._sid2agent_uuid_lock=Lock()
 
-		self._events=events(self)
+		self._events=events(
+			root=self, 
+			session_key=self._sicken_session_uuid)
+		self._events_listener=events_listener(self, session_key=self._sicken_session_uuid)
+
+
+		self._events_listener.register_event("sicken-agent_command_execution_requests", self._command_execution_request)
+		self._events_listener.register_event("sicken-agent_spawn_proceses_requests", self._spawn_process_request)
+		self._events_listener.register_event("sicken-agent_terminal_snapshot_requests", self._terminal_snapshot_request)
+		self._events_listener.register_event("sicken-agent_terminal_characters_requests", self._terminal_characters_request)
 
 		self.bind_socketio_events()
-
-		self.rabbitmq_conn = BlockingConnection(
-			ConnectionParameters(
-				host=self._config.rabbitmq.host,
-				port=self._config.rabbitmq.port,
-				credentials=PlainCredentials(
-					self._config.rabbitmq.user,
-					self._config.rabbitmq.password
-				)
-			)
-		)
-
-		self.agent_command_execution_requests_channel = self.rabbitmq_conn.channel()
-		self.agent_command_execution_requests_channel.basic_consume(
-			queue='sicken-agent_command_execution_requests',
-			auto_ack=True,
-			on_message_callback=self._command_execution_request
-		)
-
-		self.agent_spawn_proceses_requests_channel = self.rabbitmq_conn.channel()
-		self.agent_spawn_proceses_requests_channel.basic_consume(
-			queue='sicken-agent_spawn_proceses_requests',
-			auto_ack=True,
-			on_message_callback=self._spawn_process_request
-		)
-
-		self.agent_terminal_snapshot_request_channel = self.rabbitmq_conn.channel()
-		self.agent_terminal_snapshot_request_channel.basic_consume(
-			queue='sicken-agent_terminal_snapshot_requests',
-			auto_ack=True,
-			on_message_callback=self._terminal_snapshot_request
-		)
-
-		self.agent_terminal_characters_request_channel = self.rabbitmq_conn.channel()
-		self.agent_terminal_characters_request_channel.basic_consume(
-			queue='sicken-agent_terminal_characters_requests',
-			auto_ack=True,
-			on_message_callback=self._terminal_characters_request
-		)
 
 		self._log.success('Worker sicken-agent_server initialised successfully')
 
 
 	def start(self):
 		try:
-			self.socketio.start_background_task(target=self.agent_terminal_characters_request_channel.start_consuming)
+			self.socketio.start_background_task(target=self._events_listener.loop)
 			self.socketio.start_background_task(target=self._agents_checker)
 
 			self.socketio.run(self.application, host=self._config.agent_server.host, port=self._config.agent_server.port)
 		except:
 			raise
-			self.stop()
 
 
-	def stop(self):
-		self.agent_command_execution_requests_channel.stop_consuming()
+
 
 	
 	def _agents_checker(self):
@@ -166,8 +147,7 @@ class agent_server:
 					self._agents[agent_uuid]['last_ping']=time()
 
 
-	def _spawn_process_request(self, channel, method, properties, body):
-		data=loads(body.decode('utf8'))
+	def _spawn_process_request(self, data):
 		process_uuid=data['process_uuid']
 
 		with self._processes_lock:
@@ -187,8 +167,7 @@ class agent_server:
 				to=self._agents[agent]['sid']
 				)
 
-	def _terminal_snapshot_request(self, channel, method, properties, body):
-		data=loads(body.decode('utf8'))
+	def _terminal_snapshot_request(self, data):
 		process_uuid=data['process_uuid']
 
 		
@@ -202,8 +181,7 @@ class agent_server:
 				to=self._agents[agent]['sid']
 				)
 
-	def _terminal_characters_request(self, channel, method, properties, body):
-		data=loads(body.decode('utf8'))
+	def _terminal_characters_request(self, data):
 		process_uuid=data['process_uuid']
 		characters_string=data['characters_string']
 
@@ -231,8 +209,7 @@ class agent_server:
 				}
 			)
 
-	def _command_execution_request(self, channel, method, properties, body):
-		data=loads(body.decode('utf8'))
+	def _command_execution_request(self, data):
 		command_uuid=data['command_uuid']
 		timeout=data['timeout']
 		with self._commands_lock:

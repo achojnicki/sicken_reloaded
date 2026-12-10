@@ -22,6 +22,7 @@ class adislog_methods:
          
     def exception(self, message, as_fatal=True):
         excpt=self._probes.exception()
+        print(excpt)
         self._message(
             log_level=4 if as_fatal else 3,
             log_item=message,

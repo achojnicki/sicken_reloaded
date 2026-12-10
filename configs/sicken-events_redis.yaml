@@ -1,0 +1,7 @@
+log:
+    debug: false
+
+mongo:
+    host: localhost
+    port: 27017
+    db: sicken

@@ -11,6 +11,7 @@ from pathlib import Path
 from sys import exit
 from signal import signal, SIGTERM, SIGINT
 from platform import system
+from uuid import uuid4
 
 
 class SickenConcurrent:
@@ -21,8 +22,11 @@ class SickenConcurrent:
     _log=None
     _workers_manager=None
     _scheduler=None
+    _session_uuid=None
     
     def __init__(self, paths):
+
+        self._session_uuid=str(uuid4())
 
         self._paths=paths
         try:
