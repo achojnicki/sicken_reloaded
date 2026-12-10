@@ -42,54 +42,24 @@ logo
 print 'Installing Sicken...'
 run cd /c/sicken_reloaded
 
-
 print "1st stage installation of dependencies(may take a while)"
 run "winget install -e --id Python.Python.3.12 --disable-interactivity --accept-package-agreements --scope machine"
 run "winget install -e --id ffmpeg --disable-interactivity --accept-package-agreements --scope machine"
 
 print "2nd stage installation of dependencies(may take a while)"
 run "py -3.12 -m pip install --upgrade setuptools wheel"
-run "py -3.12 -m pip install --break-system-packages numpy openai eventlet flask flask-socketio python-socketio psutil tabulate colored pymongo pyyaml pika websockets twitchapi wxpython websocket-client mistune eventlet firecrawl"
+run "py -3.12 -m pip install --break-system-packages numpy openai eventlet flask flask-socketio python-socketio psutil tabulate colored pymongo pyyaml websockets wxpython websocket-client mistune firecrawl redis"
 
 print "Installing MongoDB database"
 run "winget install -e --id MongoDB.Server --disable-interactivity --accept-package-agreements --scope machine"
 
-print "Downloading Erlang"
-export user=`whoami`
-export erlang_file=/$RANDOM.exe
-export loc=/c/Users/$user/AppData/Local/Temp/$erlang_file
-curl -o $loc -L "https://github.com/erlang/otp/releases/download/OTP-27.3.3/otp_win64_27.3.3.exe">/dev/null
-
-
-print "Installing Erlang"
-start $loc
-echo Press enter after installation is finished
-read nothing
-
-print "Downloading RabbitMQ"
-export user=`whoami`
-export erlang_file=/$RANDOM.exe
-export loc=/c/Users/$user/AppData/Local/Temp/$erlang_file
-curl -o $loc -L "https://github.com/rabbitmq/rabbitmq-server/releases/download/v4.1.0/rabbitmq-server-4.1.0.exe">/dev/null
-
-print "Installing RabbitMQ"
-start $loc
-echo Press enter after installation is finished
-read nothing
-
-
-print "Fixing an Erlang cookie problem"
-export user=`whoami`
-export p=/c/Users/$user/.erlang.cookie
-rm -f $p
-echo "Open a Windows File Explorer and navigate to the folder C:\\Windows\\System32\\config\\systemprofile. Next copy the .erlang.cookie file to your profile folder(C:\\Users\\Adrian for user named Adrian.)"
-echo "Press enter after operation is finished"
-read nothing
-
-
+print "Installing Redis/Memurai"
+run "winget install -e --id Memurai.MemuraiDeveloper --disable-interactivity --accept-package-agreements --scope machine"
 
 run "mkdir /c/sicken_reloaded/logs"
+run "mkdir /c/sicken_reloaded/files/screenshots"
 run "touch /c/sicken_reloaded/logs/sicken-concurrent.log"
 
-print "Installation complete. Run the initialise_rabbitmq.bat file to start using Sicken."
+print "Installation complete."
+print "Type command py -3.12 /opt/sicken_reloaded to start sicken. Do not forget to update the API keys in config files or re-configure Sicken to work with local llama.cpp instance"
 read nothing
