@@ -50,6 +50,8 @@ class Sicken:
 		self._events_listener.register_event("sicken-gui_responses", self._gui_response)
 		self._events_listener.register_event("sicken-gui_logs", self._logs)
 		self._events_listener.register_event("sicken-agent_connected_feedback", self._agent_connected_feedback)
+		self._events_listener.register_event("sicken-gui_commands_feedback", self._command_feedback)
+
 		
 		self._db=DB(self)
 
@@ -69,6 +71,11 @@ class Sicken:
 			chat_uuid=self._chat_uuid,
 			chat_created=time()
 			)
+
+
+	def _command_feedback(self, message):
+		if message and message['message']:
+			self._sicken_gui._chat_page.add_system_message(message['message'], esc=message['escape'])
 
 	def _gui_response(self, message):
 		if message and message['speech']:
