@@ -6,7 +6,6 @@ from sicken.events_redis import events, events_listener
 from sicken.DB import DB
 from sicken.paths import Paths
 
-from pika import BlockingConnection, PlainCredentials, ConnectionParameters
 from json import loads, dumps
 from yaml import safe_load
 from uuid import uuid4

@@ -11,7 +11,6 @@ from sicken.paths import Paths
 
 
 from openai import OpenAI
-from pika import BlockingConnection, PlainCredentials, ConnectionParameters
 from json import loads, dumps
 from pathlib import Path
 from uuid import uuid4

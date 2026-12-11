@@ -11,7 +11,6 @@ from sicken.paths import Paths
 from constants import SYSTEM_MESSAGE
 
 from openai import OpenAI
-from pika import BlockingConnection, PlainCredentials, ConnectionParameters
 from json import loads, dumps
 from pprint import pprint
 from pathlib import Path
