@@ -4,286 +4,1082 @@
 [![Version](https://img.shields.io/badge/version-v3-blue)](https://github.com/achojnicki/sicken_reloaded)
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://www.python.org/)
 
-> **A modular, multi-platform AI assistant with a VM agent, memory system, knowledge base, event-driven architecture, and GUI integration.**
+> **A modular, multi-platform AI assistant with a VM agent, persistent memory, a knowledge base, an event-driven Redis backbone, and a native wxPython GUI.**
 
-Sicken is not just another chatbot — it's an **AI companion** designed to run on your own infrastructure. With a **modular microservice architecture**, Sicken uses **Redis Pub/Sub** for message passing, **MongoDB** for persistence, ships with **DeepSeek** and **llama.cpp** LLM backends, a **VM agent** for command execution, and a native **wxPython GUI**.
+Sicken is not a hosted chatbot — it is an **AI companion that runs on your own infrastructure**. You install it, point it at an LLM (DeepSeek or a local `llama.cpp` server), and talk to it through a desktop application. It can also execute commands on a separate machine through the **VM agent**, which makes it useful for system administration, CTF practice, and security labs.
 
-**Current version: `v3`** — the *Redis* release (commit `c333538`, December 2026).
+**Current version:** `v3` — the *Redis* release (commit `c333538`).
 
 ---
 
-## 🆕 What's new in v3
+## Table of Contents
+
+- [What's new in v3](#whats-new-in-v3)
+- [How Sicken works](#how-sicken-works)
+- [Features](#features)
+- [Workers](#workers)
+- [Requirements](#requirements)
+- [Installation](#installation)
+  - [Debian 12 / 13](#debian-12--13)
+  - [Astra Linux 1.8](#astra-linux-18)
+  - [macOS](#macos)
+  - [Windows 11](#windows-11)
+  - [Post-install checklist](#post-install-checklist)
+- [Configuration](#configuration)
+  - [Set your identity](#1-set-your-identity)
+  - [Choose an LLM backend](#2-choose-an-llm-backend)
+  - [API keys](#3-api-keys)
+  - [Redis and MongoDB](#4-redis-and-mongodb)
+  - [Enable or disable workers](#5-enable-or-disable-workers)
+  - [Logging](#6-logging)
+  - [Paths](#7-paths)
+  - [Agent server](#8-agent-server-optional)
+- [Database bootstrap](#database-bootstrap)
+- [Running Sicken](#running-sicken)
+- [Using the GUI](#using-the-gui)
+- [VM Agent](#vm-agent)
+- [Multiple instances](#multiple-instances)
+- [Operations](#operations)
+- [Troubleshooting](#troubleshooting)
+- [Security and privacy](#security-and-privacy)
+- [FAQ](#faq)
+- [Project structure](#project-structure)
+- [Dependencies](#dependencies)
+- [Roadmap](#roadmap)
+- [Achievements](#achievements)
+- [Demo videos](#demo-videos)
+- [Author](#author)
+- [Support](#support)
+- [License](#license)
+
+---
+
+## What's new in v3
 
 | Change | Details |
 |--------|---------|
-| 🔁 **RabbitMQ → Redis** | The event bus and the log pipeline now run on **Redis Pub/Sub** — no Erlang/AMQP installation required |
+| 🔁 **RabbitMQ → Redis** | The event bus and the log pipeline use **Redis Pub/Sub** — no Erlang/AMQP installation required |
 | 🧬 **Multiple instances** | Several Sicken instances can run on one machine, isolated by a per-instance `SICKEN_SESSION_UUID` |
-| 📸 **Chat screenshots** | Capture the whole conversation as a PNG straight from the GUI |
-| 💬 **Chat history & profiles** | New *Historic Chats* tab and multi-user profiles stored in MongoDB |
-| 🖥️ **llama.cpp backend** | New `sicken-llamacpp_llm_commands` worker for fully local inference |
-| 🧹 **Worker cleanup** | `sicken-commands`, `sicken-x_worker` and the OpenAI worker were removed |
+| 📸 **Chat screenshots** | Capture the whole conversation as a PNG from the GUI |
+| 💬 **Chat history & profiles** | *Historic Chats* tab and multi-user profiles stored in MongoDB |
+| 🖥️ **llama.cpp backend** | New `sicken-llamacpp_llm_commands` worker for local inference through an OpenAI-compatible server |
+| 🧹 **Worker cleanup** | The old `sicken-commands`, `sicken-x_worker`, and OpenAI worker were removed |
+
+> ⚠️ **Upgrading from v1/v2?** Several configs, paths, and worker names changed. Read this guide end-to-end before reusing an old installation.
 
 ---
 
-### Internal Communication
+## How Sicken works
 
-| Component | Protocol | Description |
-|-----------|----------|-------------|
-| Workers ↔ Workers | **Redis Pub/Sub** | Async event-driven messaging on `sicken-events_<session_uuid>` |
-| Agent ↔ Server | **Socket.IO** (WebSocket) | Real-time bidirectional communication with the VM agent |
-| Persistence | **MongoDB** | Chats, profiles, knowledge, memories, logs, classifications |
-| Session isolation | `SICKEN_SESSION_UUID` | Passed by `sicken-concurrent` to every worker; event destinations are suffixed with it |
+Sicken is a supervisor (`sicken-concurrent`) plus a set of independent worker processes. The supervisor generates a `SICKEN_SESSION_UUID`, injects it into every worker, and keeps the worker count topped up.
+
+- **Workers → Workers:** Redis Pub/Sub on `sicken-events_<session_uuid>`
+- **Logs:** Redis Pub/Sub on `logs_<session_uuid>`
+- **Agent ↔ Agent server:** Socket.IO over WebSocket
+- **Persistence:** MongoDB (database `sicken` by default)
+- **Routing rules:** `configs/events.yaml`
+- **Process supervision:** `sicken_concurrent/workers_manager.py` and `sicken_concurrent/scheduler.py`
+
+### Architecture
+
+```mermaid
+flowchart TB
+    GUI["sicken-gui<br/>(wxPython desktop app)"]
+    BUS[("Redis Pub/Sub<br/>sicken-events_session_uuid")]
+    LOGS[("Redis Pub/Sub<br/>logs_session_uuid")]
+
+    DS["sicken-deepseek_llm_commands"]
+    LC["sicken-llamacpp_llm_commands"]
+
+    CL["sicken-classification"]
+    WEB["sicken-web_worker"]
+    AS["sicken-agent_server"]
+    LW["sicken-log_worker"]
+
+    MONGO[(MongoDB)]
+    FIRECRAWL[Firecrawl API]
+    AGENT["sicken-agent<br/>(remote VM)"]
+
+    GUI -- "message_entered" --> BUS
+    BUS --> DS
+    BUS --> LC
+    DS -- "responses / tool calls" --> BUS
+    LC -- "responses / tool calls" --> BUS
+    BUS --> GUI
+
+    BUS -- "classification_requests" --> CL
+    CL --> MONGO
+
+    BUS -- "search / scrape" --> WEB
+    WEB --> FIRECRAWL
+    WEB -- "feedback" --> BUS
+
+    BUS -- "agent requests" --> AS
+    AS -- "requests" --> AGENT
+    AGENT -- "results" --> AS
+    AS -- "feedback" --> BUS
+
+    GUI -- "subscribe" --> LOGS
+    LW -- "gui_logs" --> BUS
+    LW --> MONGO
+
+    DS --> MONGO
+    LC --> MONGO
+    GUI --> MONGO
+```
+
+### Anatomy of one chat message
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant GUI as sicken-gui
+    participant Redis as Redis
+    participant LLM as LLM worker
+    participant AgentServer as sicken-agent_server
+    participant Agent as sicken-agent
+    participant Mongo as MongoDB
+
+    User->>GUI: Types a message and presses Enter
+    GUI->>Mongo: Stores the user message
+    GUI->>Redis: message_entered → sicken-response_requests
+    Redis->>LLM: sicken-response_requests
+    LLM->>Mongo: Loads chat, profile, memories
+    LLM->>Redis: Optional tool request
+    Redis->>AgentServer: e.g. execute_command
+    AgentServer->>Agent: Socket.IO request
+    Agent-->>AgentServer: stdout / stderr / terminal snapshot
+    AgentServer-->>Redis: sicken-agent_* feedback
+    Redis-->>LLM: Feedback delivered
+    LLM->>Mongo: Stores the response
+    LLM->>Redis: request_responded → sicken-gui_responses
+    Redis-->>GUI: sicken-gui_responses
+    GUI-->>User: Renders the reply
+```
+
+### Key design points
+
+| Component | Role |
+|-----------|------|
+| **SickenConcurrent** | Supervisor — loads config, generates the session UUID, owns the lifecycle |
+| **Scheduler** | Tick-based loop (default 0.1 s) that runs the workers manager task |
+| **Workers_manager** | Spawns workers, reads stdout/stderr, removes zombies, respawns crashed workers |
+| **Daemon** | Future daemonization/PID-file support; disabled by default in v3 |
+| **events_redis** | Redis Pub/Sub event bus and routing based on `configs/events.yaml` |
+| **sicken-gui** | wxPython UI and a regular worker on the bus |
 
 ---
 
-## ✨ Features
+## Features
 
 | Feature | Description |
 |---------|-------------|
-| 🌍 **Multi-Platform** | Runs on **Debian 12/13, Astra Linux 1.8, macOS (Apple Silicon & Intel), Windows 11** |
-| 🧠 **Multiple LLM Backends** | **DeepSeek** API or a **local llama.cpp** server (OpenAI-compatible API) |
-| 🧬 **Multi-Instance** | Run many independent Sicken instances side by side on a single host |
-| 💾 **Persistent Memories** | Classification-based memory system with MongoDB storage |
-| 📚 **Knowledge Base** | Categorized knowledge with group-based organization |
-| 🤖 **VM Agent** | Execute commands on target machines — non-interactive & interactive (PTY) |
-| 🖥️ **GUI** | wxPython interface with chat, logs, memories and historic chats |
-| 📸 **Chat Screenshots** | Full-page PNG export of the current conversation |
-| 🌐 **Web Search & Scrape** | Powered by **Firecrawl API** for real-time web data |
+| 🌍 **Multi-Platform** | Debian 12/13, Astra Linux 1.8, macOS (Apple Silicon & Intel), Windows 11 |
+| 🧠 **Multiple LLM Backends** | DeepSeek API or a local `llama.cpp` server (OpenAI-compatible API) |
+| 🧬 **Multi-Instance** | Several independent Sicken instances on one host |
+| 💾 **Persistent Memories** | Classification-based memory system stored in MongoDB |
+| 📚 **Knowledge Base** | Categorized knowledge with group-based organization (optional; empty by default) |
+| 🤖 **VM Agent** | Execute non-interactive commands and interactive PTY processes on a target machine |
+| 🖥️ **GUI** | Chat, logs, memories, historic chats, and full-page screenshots |
+| 🌐 **Web Search & Scrape** | Firecrawl-powered search and page-to-Markdown scraping |
 | ⏱️ **Scheduler** | In-process task scheduler for periodic worker maintenance |
-| 🔧 **Modular Workers** | Enable/disable components via YAML configuration |
-| 🏆 **Competitive** | Won **Bronze, Silver & Gold leagues** on TryHackMe (1st place) |
+| 🔧 **Modular Workers** | Enable or disable components in YAML |
+| 🏆 **Competitive** | Won Bronze, Silver, and Gold leagues on TryHackMe (1st place) |
 
 ---
 
-## 🧩 Workers Breakdown
+## Workers
 
-| Worker | Role | Status |
-|--------|------|--------|
-| `sicken-log_worker` | Centralized logging via Redis → MongoDB | ✅ Required |
-| `sicken-events_redis` | Event broker routing messages between workers (Redis Pub/Sub) | ✅ Required |
-| `sicken-gui` | wxPython GUI — chat, logs, memories, historic chats, screenshots | ✅ Required |
-| `sicken-deepseek_llm_commands` | DeepSeek-powered response generation | 🔄 One LLM required |
-| `sicken-llamacpp_llm_commands` | Local llama.cpp response generation | 🔄 One LLM required |
-| `sicken-classification` | AI classification for memories (DeepSeek) | 🔄 Optional |
-| `sicken-web_worker` | Web search & scraping via Firecrawl | 🔄 Optional |
-| `sicken-agent_server` | Socket.IO server bridging AI ↔ VM Agent (disabled by default) | 🔄 Optional |
-| `sicken-session_manager` | Reserved placeholder (empty stub, disabled) | ⏸️ Inactive |
+| Worker | Role | Default | Required? |
+|--------|------|---------|-----------|
+| `sicken-log_worker` | Stores logs in MongoDB and forwards them to the GUI | ✅ on | ✅ Yes |
+| `sicken-events_redis` | Routes events between workers over Redis Pub/Sub | ✅ on | ✅ Yes |
+| `sicken-gui` | wxPython desktop interface | ✅ on | ✅ Yes |
+| `sicken-deepseek_llm_commands` | DeepSeek-powered responses and tool calls | ✅ on | 🔄 One LLM |
+| `sicken-llamacpp_llm_commands` | Local `llama.cpp` responses and tool calls | ❌ off | 🔄 One LLM |
+| `sicken-classification` | Classifies messages into memories using DeepSeek | ✅ on | 🔄 Optional |
+| `sicken-web_worker` | Search and scrape through Firecrawl | ✅ on | 🔄 Optional |
+| `sicken-agent_server` | Socket.IO bridge between the LLM and a VM agent | ❌ off | 🔄 Optional |
+| `sicken-session_manager` | Reserved placeholder (empty stub) | ❌ off | ⏸️ Inactive |
 
-> **Note:** At least one `*_llm_commands` worker must be enabled for Sicken to generate responses.
+> **Important:** At least one `*_llm_commands` worker must be enabled, otherwise Sicken receives your messages but never answers.
+
+> **Important:** `sicken-classification` always calls the **DeepSeek API**, even when the main LLM is local `llama.cpp`. For a fully local setup, either disable `sicken-classification` or accept that memory classification leaves your machine.
 
 ---
 
-## 🚀 Getting Started
+## Requirements
 
-### Prerequisites
+| Component | Recommendation |
+|-----------|----------------|
+| **OS** | Debian 12/13, Astra Linux 1.8, macOS (Apple Silicon or Intel), Windows 11 |
+| **Python** | 3.11+ — Debian 12 → 3.11, Debian 13 → 3.13, macOS/Windows → 3.12 |
+| **MongoDB** | 8.0 (primary data store) |
+| **Redis** | 7+ (event bus and log pipeline). On Windows, **Memurai** provides Redis compatibility |
+| **LLM access** | DeepSeek API key **or** a running `llama.cpp` server with an OpenAI-compatible endpoint |
+| **Firecrawl** | API key, only if you use web search/scrape |
+| **RAM** | At least **8 GB** for installation — building wxPython is memory-hungry |
+| **CPU** | At least 2 cores; more makes the wxPython build much faster |
 
-- **Linux** (Debian 12/13 recommended, Astra Linux 1.8 supported), **macOS** (Apple Silicon or Intel), or **Windows 11**
-- **Python 3.11+** — Debian 12 → 3.11, Debian 13 → 3.13, macOS/Windows → 3.12
-- **MongoDB 8.0** — primary data store
-- **Redis 7+** — event bus & log pipeline (on Windows, **Memurai** is used)
-- **API keys** — DeepSeek and/or a local llama.cpp server, Firecrawl for web tools
-- Minimum **8GB RAM** (for installation — wxPython builds are hungry!)
+> 💡 **Virtual machines:** allocate at least 8 GB RAM and 2+ CPUs before running the installer. wxPython compilation is the usual failure point on undersized VMs.
 
-### Quick Install (Debian 12/13)
+---
 
-```bash
-# Clone the repository
-$ su
-# apt install git
-# cd /opt
-# git clone https://github.com/achojnicki/sicken_reloaded.git
-# exit
+## Installation
 
-# Run the installer as root
-$ su
-# cd /opt/sicken_reloaded/install
-# bash ./install_debian_12.sh   # Debian 12 (Python 3.11)
-# bash ./install_debian_13.sh   # Debian 13 (Python 3.13)
-# exit
-```
+### Before you start
 
-### Quick Install (Astra Linux 1.8)
+Sicken expects to live in these locations:
 
-```bash
-$ su
-# cd /opt/sicken_reloaded/install
-# bash ./install_astra_1.8.sh
-# exit
-```
+| OS | Project directory |
+|----|-------------------|
+| Linux / macOS | `/opt/sicken_reloaded` |
+| Windows | `C:\sicken_reloaded` |
 
-### Quick Install (macOS)
+These paths are hardcoded in `configs/sicken-paths.yaml`. If you install somewhere else, update that file before starting Sicken.
+
+- Run the **installer** as `root` (Linux) or `Administrator` (Windows).
+- Run **Sicken itself** as your normal desktop user, not as root — the GUI needs access to your graphical session.
+- The installers create the runtime directories `logs/` and `files/screenshots/` and make the concurrent log writable. If yours skipped one, see the [post-install checklist](#post-install-checklist).
+
+> ⚠️ The installers may lag behind the current dependency set. Check [`install/readme.md`](install/readme.md) before reporting installer problems.
+
+### Debian 12 / 13
 
 ```bash
-$ sudo bash
-# cd /opt/
-# git clone https://github.com/achojnicki/sicken_reloaded.git
-# exit
-$ sudo chown -R "$USER":admin /opt/sicken_reloaded
-$ cd /opt/sicken_reloaded/install
-$ bash ./install_macos.sh
+su
+apt install git
+cd /opt
+git clone https://github.com/achojnicki/sicken_reloaded.git
+exit
 ```
 
-### Quick Install (Windows 11)
+Then run the installer as root:
 
-Reffer to the video showing up the installation process: https://www.youtube.com/watch?v=FZUz16MBOMM
+```bash
+su
+cd /opt/sicken_reloaded/install
+bash ./install_debian_12.sh    # Debian 12 (Python 3.11)
+bash ./install_debian_13.sh    # Debian 13 (Python 3.13)
+exit
+```
 
-The Windows installer (`install/install_windows11.sh`) sets up **Python 3.12**, **MongoDB Server** and **Memurai** (Redis for Windows).
+### Astra Linux 1.8
+
+```bash
+su
+cd /opt/sicken_reloaded/install
+bash ./install_astra_1.8.sh
+exit
+```
+
+The Astra installer uses the same dependency set as Debian 12.
+
+### macOS
+
+```bash
+sudo bash
+cd /opt/
+git clone https://github.com/achojnicki/sicken_reloaded.git
+exit
+sudo chown -R "$USER":admin /opt/sicken_reloaded
+cd /opt/sicken_reloaded/install
+bash ./install_macos.sh
+```
 
 
-### Configuration Steps
+### Windows 11
 
-1. **Set API keys & endpoints** in config files:
+A video walkthrough is available: <https://www.youtube.com/watch?v=FZUz16MBOMM>
 
-   | Service | Config File |
-   |---------|-------------|
-   | DeepSeek (LLM) | `configs/sicken-deepseek_llm_commands.yaml` |
-   | DeepSeek (Classification) | `configs/sicken-classification.yaml` |
-   | llama.cpp (local LLM) | `configs/sicken-llamacpp_llm_commands.yaml` |
-   | Firecrawl (web tools) | `configs/sicken-web_worker.yaml` |
+The PowerShell/Bash installer (`install/install_windows11.sh`) installs:
 
-2. **Enable workers** in `configs/sicken-concurrent_workers.yaml`:
+- **Python 3.12**
+- **MongoDB Server**
+- **Memurai** (Redis for Windows)
 
-   ```yaml
-   sicken-deepseek_llm_commands:
-     enable: true   # set to true for your chosen LLM backend
-     workers_count: 1
-     uid: 7676
-     gid: 7676
+Run it from Git Bash or WSL as Administrator, then start Sicken with:
 
-   sicken-llamacpp_llm_commands:
-     enable: false  # set to true to use a local llama.cpp server
-     workers_count: 1
-     uid: 7676
-     gid: 7676
-   ```
+```bat
+py -3.12 C:\sicken_reloaded
+```
 
-3. **Point Sicken at your Redis & MongoDB** in `configs/redis.yaml` and the `mongo:` block of each worker config.
+> When the installer finishes, it prints the exact start command. On a standard installation it is `py -3.12 C:\sicken_reloaded`.
 
-4. **Set the agent-server secret** in `configs/sicken-agent_server.yaml` (required only if you enable `sicken-agent_server`).
+### Post-install checklist
 
-5. **Load classifications & knowledge** into MongoDB:
+1. **Create runtime directories if your installer skipped them:**
 
    ```bash
-   python3 /opt/sicken_reloaded/tools/load_classifications.py
-   python3 /opt/sicken_reloaded/tools/load_knowledge.py
+   mkdir -p /opt/sicken_reloaded/logs
+   mkdir -p /opt/sicken_reloaded/files/screenshots
+   touch /opt/sicken_reloaded/logs/sicken-concurrent.log
+   chmod 666 /opt/sicken_reloaded/logs/sicken-concurrent.log
    ```
 
-### Starting Sicken
+2. **Give your desktop user write access** to the directories Sicken updates:
+
+   ```bash
+   sudo chown -R "$USER":"$USER" /opt/sicken_reloaded/logs /opt/sicken_reloaded/files/screenshots
+   ```
+
+   If you edit configs as your normal user, also grant write access to `configs/`:
+
+   ```bash
+   sudo chown -R "$USER":"$USER" /opt/sicken_reloaded/configs
+   ```
+
+3. **Verify Redis:**
+
+   ```bash
+   redis-cli ping
+   # Expected: PONG
+   ```
+
+4. **Verify MongoDB:**
+
+   ```bash
+   mongosh --quiet --eval 'db.runCommand({ ping: 1 })'
+   # Expected: { ok: 1 }
+   ```
+
+5. **Verify the Python environment:**
+
+   ```bash
+   python3 -c "import wx, redis, pymongo, openai, socketio, yaml; print('Sicken dependencies OK')"
+   ```
+
+   Use the same interpreter you will use to launch Sicken. If this fails, re-run the installer or install the missing package with that interpreter's `pip`.
+
+---
+
+## Configuration
+
+All configuration files live in `configs/`. They are YAML and are read at worker startup — **restart Sicken after changing them**.
+
+### 1. Set your identity
+
+Sicken uses your name in two places:
+
+| File | Key | Purpose |
+|------|-----|---------|
+| `configs/sicken-gui.yaml` | `user.username` | The author name attached to messages you type in the GUI |
+| `configs/sicken-deepseek_llm_commands.yaml` | `user.admin_username` | The admin name used in the LLM system prompt |
+| `configs/sicken-llamacpp_llm_commands.yaml` | `user.admin_username` | Same, for the local backend |
+
+Set `user.username` and `user.admin_username` to the **same value** so that memories and profiles line up.
+
+```yaml
+# configs/sicken-gui.yaml
+user:
+    username: username
+```
+
+```yaml
+# configs/sicken-deepseek_llm_commands.yaml
+user:
+  admin_username: username
+```
+
+### 2. Choose an LLM backend
+
+Enable exactly one of the two LLM workers.
+
+**Option A — DeepSeek (cloud):**
+
+```yaml
+# configs/sicken-concurrent_workers.yaml
+sicken-deepseek_llm_commands:
+  enable: true
+  workers_count: 1
+  uid: 7676
+  gid: 7676
+
+sicken-llamacpp_llm_commands:
+  enable: false
+  workers_count: 1
+  uid: 7676
+  gid: 7676
+```
+
+Then set your key in `configs/sicken-deepseek_llm_commands.yaml`:
+
+```yaml
+deepseek:
+  api_key: sk-your-deepseek-key
+  use_tools_calls: true
+  max_tokens: 20000
+```
+
+**Option B — local `llama.cpp`:**
+
+```yaml
+# configs/sicken-concurrent_workers.yaml
+sicken-deepseek_llm_commands:
+  enable: false
+  workers_count: 1
+  uid: 7676
+  gid: 7676
+
+sicken-llamacpp_llm_commands:
+  enable: true
+  workers_count: 1
+  uid: 7676
+  gid: 7676
+```
+
+Then point Sicken at your OpenAI-compatible `llama.cpp` server:
+
+```yaml
+# configs/sicken-llamacpp_llm_commands.yaml
+llamacpp:
+  api_key: "not-needed-for-local"
+  use_tools_calls: true
+  max_tokens: 20000
+  base_url: "http://localhost:8080"
+
+sicken:
+  temperature: 1
+  model: "qwen3.8_flash"
+```
+
+Notes:
+
+- `base_url` must expose the OpenAI-compatible `/v1/chat/completions` API.
+- The `model` value must match the model name your `llama.cpp` server reports.
+- If your model does **not** support tool calling, set `use_tools_calls: false` to use the legacy function-calling path.
+- DeepSeek's base URL is hardcoded to `https://api.deepseek.com`.
+
+### 3. API keys
+
+| Service | Config file | Key |
+|---------|-------------|-----|
+| DeepSeek (chat) | `configs/sicken-deepseek_llm_commands.yaml` | `deepseek.api_key` |
+| DeepSeek (memory classification) | `configs/sicken-classification.yaml` | `deepseek.api_key` |
+| `llama.cpp` (local) | `configs/sicken-llamacpp_llm_commands.yaml` | `llamacpp.api_key` and `llamacpp.base_url` |
+| Firecrawl (web search/scrape) | `configs/sicken-web_worker.yaml` | `firecrawl.api_key` |
+| Agent server | `configs/sicken-agent_server.yaml` | `agent_server.secret` |
+
+> 🔐 Keys are stored in plain text. Restrict permissions on `configs/` and never commit real keys to Git.
+
+### 4. Redis and MongoDB
+
+Redis settings are shared by every worker:
+
+```yaml
+# configs/redis.yaml
+redis:
+  host: 127.0.0.1
+  port: 6379
+  db: 0
+  password: null
+```
+
+MongoDB settings are repeated in several files. If your MongoDB is not on `localhost:27017`, update **all** of these:
+
+- `configs/sicken-deepseek_llm_commands.yaml`
+- `configs/sicken-llamacpp_llm_commands.yaml`
+- `configs/sicken-classification.yaml`
+- `configs/sicken-web_worker.yaml`
+- `configs/sicken-log_worker.yaml`
+- `configs/sicken-events_redis.yaml`
+- `configs/sicken-gui.yaml`
+- `configs/sicken-agent_server.yaml`
+
+```yaml
+mongo:
+  host: localhost
+  port: 27017
+  db: sicken
+```
+
+> 💡 To give each Sicken instance a separate dataset, change `mongo.db` to a different database name in **every** config for that instance. Event isolation alone does not separate stored chats.
+
+### 5. Enable or disable workers
+
+Edit `configs/sicken-concurrent_workers.yaml`:
+
+```yaml
+sicken-log_worker:
+  enable: true
+  workers_count: 1
+  uid: 7676
+  gid: 7676
+
+sicken-events_redis:
+  enable: true
+  workers_count: 1
+  uid: 7676
+  gid: 7676
+
+sicken-gui:
+  enable: true
+  workers_count: 1
+  uid: 7676
+  gid: 7676
+
+sicken-classification:
+  enable: true
+  workers_count: 1
+  uid: 7676
+  gid: 7676
+
+sicken-web_worker:
+  enable: true
+  workers_count: 1
+  uid: 7676
+  gid: 7676
+
+sicken-agent_server:
+  enable: false
+  workers_count: 1
+  uid: 7676
+  gid: 7676
+```
+
+- `workers_count` — how many copies of the worker to run.
+- `uid` / `gid` — reserved for the future daemonized mode, where workers will drop privileges to these IDs. Keep the defaults for now.
+- `stderr_as_info` — optional per-worker flag; when `true`, stderr is logged as info.
+- `start_once` — optional per-worker flag; prevents respawning.
+
+### 6. Logging
+
+The supervisor's settings are in `configs/sicken-concurrent.yaml`:
+
+```yaml
+general:
+    daemonize: false
+    start_workers: true
+
+log:
+    debug: false
+    print_log: true
+    print_log_mode: colorful    # colorful | table | terminal
+    save_to_file: true
+    report_to_systemd: true
+
+daemon:
+    pid_file: /opt/sicken/sicken-concurrent.pid
+
+scheduler:
+    interval: 0.1
+```
+
+- `daemonize: false` — keep this in v3. Daemonization is reserved for a future release; the `daemon.pid_file` value is a placeholder for that future mode.
+- `save_to_file: true` writes `/opt/sicken_reloaded/logs/sicken-concurrent.log`.
+- Per-worker debug logging is controlled by the `log.debug` key in each worker config.
+
+### 7. Paths
+
+`configs/sicken-paths.yaml` maps logical names to OS-specific absolute paths. This is the file to edit if you install outside `/opt/sicken_reloaded` or `C:\sicken_reloaded`.
+
+```yaml
+CONCURRENT_MAIN_DIRECTORY:
+  nt: "C:\\sicken_reloaded"
+  posix: /opt/sicken_reloaded
+
+SCREENSHOTS_DIR:
+  nt: "C:\\sicken_reloaded\\files\\screenshots\\"
+  posix: "/opt/sicken_reloaded/files/screenshots/"
+```
+
+### 8. Agent server (optional)
+
+If you want Sicken to control a VM, enable the agent server and configure it:
+
+```yaml
+# configs/sicken-agent_server.yaml
+agent_server:
+  host: 10.0.3.1
+  port: 9999
+  secret: change-me-to-a-long-random-string
+
+mongo:
+  host: localhost
+  port: 27017
+  db: sicken
+```
+
+```yaml
+# configs/sicken-concurrent_workers.yaml
+sicken-agent_server:
+  enable: true
+  workers_count: 1
+  uid: 7676
+  gid: 7676
+```
+
+> ⚠️ The example above uses the default `10.0.3.1`. Setting `agent_server.host: 0.0.0.0` makes the server listen on every interface; use a firewall or bind to a private VPN address instead.
+
+---
+
+## Database bootstrap
+
+Sicken needs the classification definitions before it can build memories.
+
+### Memory classifications (required for memories)
+
+```bash
+python3 /opt/sicken_reloaded/tools/load_memories.py
+```
+
+If your checkout still uses the older name, run `tools/load_classifications.py` instead. Both loaders create the `classification_groups` and `classification_definitions` collections in MongoDB.
+
+> 🧠 The classification model stays on **DeepSeek** by design, even when the chat backend is a local `llama.cpp` server. This is intentional for now.
+
+### Knowledge base (intentionally empty)
+
+`files/sicken/knowledge.yaml` is **intentionally empty in v3**. Sicken works without it, and there is no need to load anything yet. The knowledge base is reserved for a future plan.
+
+The loader remains available for that future work:
+
+```bash
+python3 /opt/sicken_reloaded/tools/load_knowledge.py
+```
+
+> ✅ The loader now reads the repository copy of `files/sicken/knowledge.yaml`; no manual path editing or symlink is required.
+
+### Resetting the bootstrap collections
+
+If your loader version **inserts** documents instead of upserting, re-running it duplicates data. On a fresh database, or after a backup, you can drop the bootstrap collections first:
+
+```bash
+mongosh sicken --eval 'db.classification_groups.drop(); db.classification_definitions.drop()'
+mongosh sicken --eval 'db.knowledge_groups.drop(); db.knowledge.drop()'
+```
+
+> ⚠️ Do not drop classification collections while memories exist unless you also intend to reset memories. Memories reference classification UUIDs.
+
+---
+
+## Running Sicken
+
+### Manual start
 
 ```bash
 # Linux
 python3 /opt/sicken_reloaded
 
-# macOS
+# macOS (Apple Silicon Homebrew)
 python3.12 /opt/sicken_reloaded
+
+# macOS (Intel Homebrew)
+/usr/local/bin/python3.12 /opt/sicken_reloaded
 
 # Windows
 py -3.12 C:\sicken_reloaded
 ```
 
----
+Start Sicken from your **desktop session**, not over a headless SSH connection: the GUI worker needs a display.
 
-## 🧬 Running Multiple Instances
+### Stopping Sicken
 
-v3 dropped RabbitMQ queues in favour of Redis Pub/Sub, so **one machine can host several independent Sicken instances** (e.g. one per user profile or per project).
-
-- `sicken-concurrent` generates a `SICKEN_SESSION_UUID` and injects it into every worker's environment.
-- All event destinations are suffixed with that session key, so instances never see each other's messages.
-- Each instance has its own GUI window, its own chats in MongoDB and its own worker processes.
+- Close the GUI window. The GUI asks the supervisor to stop using a platform-specific signal.
+- Or press `Ctrl+C` in the terminal where Sicken is running.
 
 ---
 
-## 🛠️ VM Agent
+## Using the GUI
 
-Sicken includes a fully-featured **VM agent** (`sicken-agent`) that runs on remote machines. It connects via **Socket.IO** to the `sicken-agent_server` and exposes the tools the LLM can call:
+The `sicken-gui` worker is a native wxPython application with four tabs.
 
-- **`execute_command`** — Run shell commands with timeout (non-interactive)
-- **`spawn_process`** — Launch interactive processes with a **PTY-based terminal emulator** built with `pyte`
-- **`lookup_process`** — Get a live terminal snapshot of a running process
-- **`send_process_characters`** — Send keystrokes to a running process
-- **`sleep`** — Wait between steps (useful for long-running jobs)
+### Chat
 
-The agent supports escape sequences (`\x03` for ^C, `\x0A` for newline, etc.) and runs commands in a **sandboxed temp directory** (`/tmp/sicken_<uuid>`).
+| Control | What it does |
+|---------|--------------|
+| Message box | Type a message and press **Enter** to send it |
+| **New Chat** | Clears the view and creates a new chat UUID in MongoDB |
+| **Fix Tool Calls** | Removes a trailing malformed `tool_calls` record and redraws the chat |
+| **Screenshot** | Captures the full conversation to a PNG |
+| **Autoscroll** | Keeps the view pinned to the newest message |
 
-```yaml
-# agent/config.yaml
-sicken_agent:
-  server_addr: 10.0.3.1
-  server_port: 9999
-  kill_on_timeout: False
+The chat renders Sicken's replies as Markdown. Tool calls, function output, and system messages are shown as separate grey blocks.
 
-terminal:
-  cols: 120
-  rows: 70
+**Screenshots** are written to:
+
+```text
+/opt/sicken_reloaded/files/screenshots/Sicken_screenshot_<YYYY-MM-DD>_<HH-MM-SS>.png
 ```
 
-The agent ships its own copies of `adislog` and `adisconfig`, so it can be deployed standalone with just `python-socketio`, `pyte` and `psutil`.
+The capture code scrolls the chat container and stitches the page, so keep the Sicken window visible and uncovered while the capture runs. On Linux, `WEBKIT_DISABLE_COMPOSITING_MODE=1` is set by the worker manager to avoid black captures.
+
+### Logs
+
+A live grid of every log line from every worker:
+
+| Column | Meaning |
+|--------|---------|
+| Datetime | Human-readable timestamp |
+| Project Name | Worker that emitted the log |
+| Log Level | DEBUG, INFO, SUCCESS, WARNING, ERROR, FATAL |
+| Message | First 100 characters of the message |
+| PID / PPID | Process and parent process IDs |
+| Line Number / Function / File | Caller location |
+
+- Rows are color-coded by level.
+- **Double-click a row** to open the details window with the full message, exception stack trace, caller, and system information.
+
+### Memories
+
+- The left list shows known user profiles.
+- Select a profile to see its memories on the right.
+- Columns: classification group, classification name, memory value, and Sicken's comment.
+- **Double-click a memory** to open the details window.
+
+If the list is empty, either no memories have been classified yet, or `sicken-classification` is disabled / has no valid DeepSeek key.
+
+### Historic Chats
+
+- Pick a chat from the dropdown to preview it.
+- **Resume** loads that chat into the **Chat** tab and continues from there.
+- Chats are stored in MongoDB and shared by all instances that use the same database.
+
+
+### Context menu and developer tools
+
+In `configs/sicken-gui.yaml`:
+
+```yaml
+chat:
+    allow_inspect: true
+    allow_context_menu: true
+```
+
+- `allow_context_menu` enables the WebView right-click menu.
+- `allow_inspect` enables WebKit developer tools.
+
+Disable both in production if you do not want users poking at the embedded browser.
 
 ---
 
-## 🧠 Memory & Knowledge System
+## VM Agent
 
-Sicken has a dual-layer knowledge system backed by MongoDB (`sicken` database):
+The VM agent (`sicken-agent`) runs on a **target machine** — a VM, a lab box, a CTF target — and exposes tools that the LLM can call. It connects outbound to `sicken-agent_server` over Socket.IO.
 
-### 1. **Profiles, Chats & Memories**
+### Agent-side tools
 
-| Collection | Purpose |
-|------------|---------|
-| `profiles` | One profile per user/platform (`profile_uuid`, `profile_user_name`, `profile_platform`) |
-| `chats` / `chat_messages` | Every conversation, replayable from the *Historic Chats* tab |
-| `classification_definitions` / `classification_groups` | What Sicken is allowed to remember |
-| `memories` | Actual remembered facts + Sicken's comment about each one |
+These are executed by `sicken-agent` on the target machine:
 
-- Classification is performed by the `sicken-classification` worker using **DeepSeek**
-- Memories persist across chat sessions and are injected into the LLM context
-- Everything is browsable in the GUI's *Memories* tab
+| Tool | Description | Platform |
+|------|-------------|----------|
+| `execute_command` | Run a shell command with a timeout; capture stdout/stderr/exit code | All |
+| `spawn_process` | Launch an interactive process with a PTY terminal emulator (`pyte`) | POSIX only |
+| `lookup_process` | Read the current terminal snapshot of a spawned process | POSIX only |
+| `send_process_characters` | Send keystrokes and escape sequences to a spawned process | POSIX only |
 
-### 2. **Knowledge Base**
+### LLM-side tools
 
-- YAML-defined knowledge groups with categories and descriptions (`files/sicken/knowledge.yaml`)
-- Loaded into MongoDB via `tools/load_knowledge.py`
-- Retrievable by the AI for context-aware responses (`knowledge` & `knowledge_groups` collections)
+These tools are handled by the LLM worker or the web worker and do **not** require a VM agent:
+
+| Tool | Description |
+|------|-------------|
+| `sleep` | Wait between steps inside the LLM worker |
+| `search_web` | Firecrawl web search through `sicken-web_worker` |
+| `scrape_webpage` | Firecrawl page-to-Markdown scrape through `sicken-web_worker` |
+
+The agent supports escape sequences such as `\x03` (Ctrl+C), `\x0A` (newline), and `\x1b` (Escape). Each agent run creates a working directory at:
+
+```text
+/tmp/sicken_<session_uuid>
+```
+
+### Deploy the agent
+
+1. **Copy the `agent/` directory** to the target machine. It is self-contained and bundles its own `adisconfig` and `adislog` copies.
+2. **Install the agent-only dependencies** with the target machine's Python:
+
+   ```bash
+   python3 -m pip install python-socketio pyte psutil colored tabulate
+   ```
+
+   > 📦 The bundled `adislog` imports `colored` for its colorful terminal backend and `tabulate` for its table backend. Install both so the agent can start cleanly on a fresh target.
+
+3. **Edit `agent/config.yaml`:**
+
+   ```yaml
+   sicken_agent:
+     server_addr: 10.0.3.1
+     server_port: 9999
+     kill_on_timeout: false
+
+   terminal:
+     cols: 120
+     rows: 70
+   ```
+
+4. **Enable `sicken-agent_server`** on the Sicken host and make sure its `host`/`port` match the agent config. By default the server is disabled.
+5. **Start the agent:**
+
+   ```bash
+   cd /opt/sicken_reloaded/agent
+   python3 .
+   ```
+
+   The agent connects outbound to the server, emits `agent_connect`, and sends `agent_ping` every second. The server removes an agent after 10 seconds without a ping.
+
+### Agent configuration reference
+
+| Key | Meaning |
+|-----|---------|
+| `sicken_agent.server_addr` | IP or hostname of the machine running `sicken-agent_server` |
+| `sicken_agent.server_port` | Socket.IO port (default `9999`) |
+| `sicken_agent.kill_on_timeout` | If `true`, kill the process tree when `execute_command` times out |
+| `terminal.cols` / `terminal.rows` | Virtual terminal size used by `pyte` for snapshots |
+
+### Security notes for the agent
+
+- The agent executes **arbitrary commands** as the user that runs it. Run it in a disposable VM, container, or lab network — never on a production host with sensitive data.
+- The agent server does **not** perform a per-agent token handshake in the current code. `agent_server.secret` is the Flask session key, not an authentication token for agents. Treat the agent server as trusted-network only.
+- Bind the agent server to a private interface or VPN address and restrict it with a firewall.
 
 ---
 
-## 🖥️ GUI
+## Multiple instances
 
-The `sicken-gui` worker is a native **wxPython** application with four tabs:
+v3 replaces RabbitMQ queues with Redis Pub/Sub, so one machine can host several independent Sicken instances.
 
-| Tab | Contents |
+- `sicken-concurrent` generates a `SICKEN_SESSION_UUID` per run and injects it into every worker.
+- Event destinations and log channels are suffixed with that UUID (`sicken-events_<uuid>`, `logs_<uuid>`), so instances do not see each other's messages.
+- Each instance has its own GUI window and its own worker processes.
+
+Important caveats:
+
+- **MongoDB data is shared** by default. All instances use the same `mongo.db` (`sicken`) and therefore see the same chats, profiles, memories, and logs. To separate data, give each instance a distinct `mongo.db` in every config.
+- **Redis is shared** by default. The session UUID isolates event and log channels, so a shared Redis DB is fine. If you prefer stronger separation, use a different `redis.db` per instance.
+- **PID file conflicts (future):** when daemonization is enabled in a later release, give each instance a distinct `daemon.pid_file` in `configs/sicken-concurrent.yaml`.
+- **Port conflicts:** only one `sicken-agent_server` can bind a given `host:port`. Give each instance a different port, or share one agent server.
+
+---
+
+## Operations
+
+### Where the logs are
+
+| Log | Location |
 |-----|----------|
-| **Chat** | Markdown-rendered conversation, *New Chat*, *Fix Tool Calls*, **Screenshot**, autoscroll toggle |
-| **Logs** | Live log stream from every worker (via `sicken-log_worker` → Redis) |
-| **Memories** | Tree of everything Sicken remembers, with details window |
-| **Historic Chats** | Browse and resume any previous conversation |
+| Supervisor log | `/opt/sicken_reloaded/logs/sicken-concurrent.log` |
+| Worker logs (MongoDB) | `sicken.logs` collection |
+| Worker logs (GUI) | **Logs** tab |
+| Event routing metrics | `sicken.events_metrics` collection |
 
-- Screenshots are written to `files/screenshots/Sicken_screenshot_<date>_<time>.png`
-- Right-click context menu and WebKit dev tools can be toggled in `configs/sicken-gui.yaml` (`chat.allow_context_menu`, `chat.allow_inspect`)
-- Closing the GUI shuts down the whole `sicken-concurrent` process tree
+### Backup
+
+Back up MongoDB and your configs:
+
+```bash
+mongodump --db sicken --out /backup/sicken-$(date +%F)
+tar czf /backup/sicken-configs-$(date +%F).tar.gz /opt/sicken_reloaded/configs
+```
+
+Do not back up API keys into a public repository.
+
+### Update
+
+```bash
+cd /opt/sicken_reloaded
+sudo git pull
+# Re-run the installer if dependencies changed
+sudo bash install/install_debian_12.sh
+# Compare configs with the new examples if keys were added or renamed
+```
+
+Restart Sicken after updating. If a release changes `configs/events.yaml` or worker names, merge those changes manually — `git pull` will not overwrite your local config edits cleanly.
+
+### Reset conversations and memory
+
+```bash
+# Delete all chats and messages
+mongosh sicken --eval 'db.chats.drop(); db.chat_messages.drop()'
+
+# Delete all profiles and memories
+mongosh sicken --eval 'db.profiles.drop(); db.memories.drop()'
+
+# Delete logs and event metrics
+mongosh sicken --eval 'db.logs.drop(); db.events_metrics.drop()'
+```
+
+Stop Sicken before dropping collections.
 
 ---
 
-## 🔧 Configuration Reference
+## Troubleshooting
 
-| Config File | Purpose |
-|-------------|---------|
-| `configs/sicken-concurrent.yaml` | Main process manager settings (daemon, log, scheduler, pid file) |
-| `configs/sicken-concurrent_workers.yaml` | Worker enable/disable, process counts, uid/gid |
-| `configs/sicken-paths.yaml` | Cross-platform path resolution (POSIX/Windows) |
-| `configs/events.yaml` | Event-to-destination routing definitions |
-| `configs/redis.yaml` | Redis host/port/db/password |
-| `configs/sicken-events_redis.yaml` | Logging + MongoDB settings for the events worker |
-| `configs/sicken-gui.yaml` | GUI settings, user name, MongoDB credentials, WebView options |
-| `configs/sicken-agent_server.yaml` | Agent server host/port/secret |
-| `configs/sicken-deepseek_llm_commands.yaml` | DeepSeek API key, model & sampling parameters |
-| `configs/sicken-llamacpp_llm_commands.yaml` | llama.cpp base URL, model, tool-calling mode |
-| `configs/sicken-classification.yaml` | Memory classification model settings |
-| `configs/sicken-web_worker.yaml` | Firecrawl API key |
-| `configs/sicken-log_worker.yaml` | Log worker MongoDB settings |
+| Symptom | Likely cause | Fix |
+|---------|--------------|-----|
+| `ModuleNotFoundError: No module named 'wx'` | Dependencies installed for a different Python interpreter | Run `python3 -m pip install ...` with the interpreter that launches Sicken, or re-run the installer |
+| wxPython build fails or the VM freezes | Not enough RAM/CPU | Allocate at least 8 GB RAM and 2+ CPUs; retry |
+| `redis.exceptions.ConnectionError` | Redis/Memurai is not running | Linux: `sudo systemctl start redis-server`; macOS: `brew services start redis`; Windows: start the Memurai service |
+| `pymongo.errors.ServerSelectionTimeoutError` | MongoDB is not running or the host/port is wrong | Start MongoDB and check the `mongo:` block in **every** config |
+| GUI opens but Sicken never replies | No LLM worker enabled, bad API key, or a broken model name | Enable exactly one `*_llm_commands` worker; check the **Logs** tab and `logs/sicken-concurrent.log` |
+| `No agents online` | `sicken-agent_server` is disabled or the agent cannot reach it | Set `enable: true`, check `server_addr`/`server_port`, and open the firewall |
+| Agent connects but `execute_command` hangs | Long-running command or timeout too low | Increase `timeout`, or use `spawn_process` for interactive/long jobs |
+| Screenshot is black or partial | WebKit compositing or the window is covered | Keep the window visible; `WEBKIT_DISABLE_COMPOSITING_MODE=1` is set automatically on Linux |
+| `Permission denied` writing logs or screenshots | Directory ownership | `sudo chown -R "$USER":"$USER" /opt/sicken_reloaded/logs /opt/sicken_reloaded/files/screenshots` |
+| Re-running loaders duplicates data | Loaders insert instead of upsert | Drop the target collections first, or use a fresh database |
+| GUI shows "Exception occurred" | A worker hit an unhandled exception | Open the **Logs** tab, double-click the red row, and read the stack trace |
+| `deepseek` returns tool-calling errors | The selected model does not support tools | Set `use_tools_calls: false`, or switch to a tool-capable model |
+
+### Where to look first
+
+1. `logs/sicken-concurrent.log` — supervisor startup and worker crashes.
+2. **Logs** tab — live worker messages and stack traces.
+3. `configs/sicken-concurrent_workers.yaml` — is the worker actually enabled?
+4. `configs/sicken-paths.yaml` — does the project really live at `/opt/sicken_reloaded`?
+5. `redis-cli ping` and `mongosh --eval 'db.runCommand({ ping: 1 })'` — are the backends alive?
 
 ---
 
-## 🏆 Achievements
+## Security and privacy
+
+Sicken is a powerful local agent. Treat it accordingly.
+
+- **Command execution:** the VM agent can run arbitrary commands as its OS user. Isolate it in a disposable VM or lab network.
+- **Agent server exposure:** the current agent protocol has no per-agent token authentication. Do not expose port `9999` to the internet.
+- **Redis and MongoDB:** the default configs have no passwords and bind to localhost. If you move them to another host, enable authentication and TLS, and restrict network access.
+- **API keys:** stored in plaintext YAML. Set `chmod 600` on config files containing keys and keep them out of Git.
+- **Cloud data flow:** DeepSeek receives your prompts, memories (if `include_memories: true`), and classification requests. Firecrawl receives search queries and scraped URLs. For a fully local setup, use `llama.cpp` and disable `sicken-classification` and `sicken-web_worker`.
+- **Logs:** commands, stdout/stderr, and exception traces may contain secrets. Protect MongoDB and the log files.
+- **Screenshots:** full chat captures may contain sensitive data. They are written to `files/screenshots/`.
+
+---
+
+## FAQ
+
+**Does Sicken work fully offline?**
+Only partly. `llama.cpp` provides local inference, but `sicken-classification` uses DeepSeek and `sicken-web_worker` uses Firecrawl. Disable both for a fully local setup, and expect no memory classification or web tools.
+
+**Can I use OpenAI, Anthropic, or another provider?**
+v3 ships DeepSeek and `llama.cpp` workers only. Any OpenAI-compatible server can work through the `llamacpp` worker by changing `base_url` and `model`, but it is not officially supported.
+
+**Where are my chats stored?**
+MongoDB, database `sicken` (by default), collections `chats` and `chat_messages`.
+
+**Where are memories stored?**
+`profiles`, `memories`, `classification_groups`, and `classification_definitions`.
+
+**How do I change the model?**
+Set `sicken.model` in the active LLM worker config. For `llama.cpp`, the name must match what the server reports.
+
+**How do I change the temperature?**
+Set `sicken.temperature` in the active LLM worker config. Classification always uses temperature `0`.
+
+**How do I stop Sicken from remembering things?**
+Disable the `sicken-classification` worker, or set `include_memories: false` in the active LLM config. Existing memories stay in MongoDB until you delete them.
+
+**Can I run Sicken on a headless server?**
+The GUI worker needs a display. You can run the non-GUI workers headless, but the normal end-user experience is a desktop session. Use X11 forwarding, VNC, or a virtual display if necessary.
+
+---
+
+## Project structure
+
+```text
+/opt/sicken_reloaded/
+├── __main__.py                 # Entry point — starts SickenConcurrent
+├── agent/                      # VM Agent (Socket.IO client)
+│   ├── __main__.py             # PTY terminal emulator + command executor
+│   ├── config.yaml             # Agent configuration
+│   ├── adisconfig/             # Bundled config loader
+│   └── adislog/                # Bundled logging library
+├── configs/                    # YAML configuration files
+│   ├── sicken-concurrent.yaml
+│   ├── sicken-concurrent_workers.yaml
+│   ├── sicken-paths.yaml
+│   ├── events.yaml
+│   ├── redis.yaml
+│   ├── sicken-events_redis.yaml
+│   ├── sicken-gui.yaml
+│   ├── sicken-agent_server.yaml
+│   ├── sicken-deepseek_llm_commands.yaml
+│   ├── sicken-llamacpp_llm_commands.yaml
+│   ├── sicken-classification.yaml
+│   ├── sicken-web_worker.yaml
+│   └── sicken-log_worker.yaml
+├── sicken_concurrent/          # Process manager (supervisor)
+│   ├── __init__.py             # SickenConcurrent class
+│   ├── workers_manager.py      # Worker lifecycle
+│   ├── scheduler.py            # In-process task scheduler
+│   ├── daemon.py               # Future daemonization support
+│   ├── constants/
+│   ├── adisconfig/
+│   └── adislog/
+├── workers/                    # Modular workers
+│   ├── sicken-log_worker/
+│   ├── sicken-events_redis/
+│   ├── sicken-deepseek_llm_commands/
+│   ├── sicken-llamacpp_llm_commands/
+│   ├── sicken-gui/
+│   ├── sicken-classification/
+│   ├── sicken-agent_server/
+│   ├── sicken-web_worker/
+│   └── sicken-session_manager/ # Reserved stub
+├── modules/                    # Shared Python modules
+│   ├── sicken/
+│   │   ├── DB/                 # Chats, profiles, memories, knowledge, classifications
+│   │   ├── GUI/                # GUI frame and pages
+│   │   ├── config/             # Config helpers
+│   │   ├── events_redis/       # Redis Pub/Sub event bus
+│   │   ├── knowledge/          # Knowledge base
+│   │   ├── log/                # Redis log emitters and probes
+│   │   ├── memories/           # Memory system
+│   │   └── paths/              # Path resolution
+│   └── adistools/              # Shared tooling
+├── files/sicken/               # Static assets
+│   ├── classifications.yaml    # Memory classification definitions
+│   ├── knowledge.yaml          # Knowledge base data (intentionally empty in v3)
+│   ├── commands_help.yaml      # Legacy command help (unused in v3)
+│   └── views/gui/chat.view     # Chat HTML template
+├── tools/                      # Utility scripts
+│   ├── load_classifications.py
+│   └── load_knowledge.py
+├── install/                    # Installation scripts
+│   ├── install_debian_12.sh
+│   ├── install_debian_13.sh
+│   ├── install_astra_1.8.sh
+│   ├── install_macos.sh
+│   ├── install_windows11.sh
+│   └── readme.md
+├── docs/                       # Additional documentation
+│   ├── README.md               # Documentation index
+│   ├── diagrams/               # Architecture diagrams (legacy)
+│   ├── img/
+│   ├── installation_debian_12.md
+│   └── installation_macos.md
+├── logs/                       # Application logs
+├── files/screenshots/          # GUI chat screenshots
+└── systemd/                    # Legacy systemd template
+    └── sicken.service
+```
+
+---
+
+## Dependencies
+
+### Runtime
+
+- **Python 3.11+** with `numpy`, `openai`, `eventlet`, `flask`, `flask-socketio`, `python-socketio`, `psutil`, `tabulate`, `colored`, `pymongo`, `pyyaml`, `websockets`, `websocket-client`, `wxpython`, `mistune`, `firecrawl`, `redis`
+- **VM Agent** additionally needs `pyte`, `python-socketio`, `colored`, and `tabulate` (the bundled `adislog` imports `colored` and uses `tabulate` for its table backend)
+- **MongoDB 8.0**
+- **Redis 7+** (or **Memurai** on Windows)
+
+### Python packages by component
+
+| Component | Packages |
+|-----------|----------|
+| Supervisor | `pyyaml`, `colored`, `psutil` |
+| Event bus / logs | `redis`, `pymongo`, `pyyaml` |
+| LLM workers | `openai`, `redis`, `pymongo`, `pyyaml` |
+| GUI | `wxpython`, `mistune` |
+| Agent server | `flask`, `flask-socketio`, `eventlet`, `python-socketio` |
+| Web worker | `firecrawl` |
+| VM Agent | `python-socketio`, `pyte`, `psutil`, `colored`, `tabulate` |
+
+---
+
+
+---
+
+## Achievements
 
 | League | Date | Place |
 |--------|------|-------|
@@ -291,11 +1087,11 @@ The `sicken-gui` worker is a native **wxPython** application with four tabs:
 | 🥈 **Silver** | April 27, 2026 | **1st** on TryHackMe |
 | 🥇 **Golden** | May 4, 2026 | **1st** on TryHackMe |
 
-Sicken competed and won **three consecutive TryHackMe leagues**, proving its prowess in real-world security challenges!
+Sicken competed and won **three consecutive TryHackMe leagues**.
 
 ---
 
-## 🎥 Demo Videos
+## Demo videos
 
 | | | |
 |:---:|:---:|:---:|
@@ -310,101 +1106,7 @@ Sicken competed and won **three consecutive TryHackMe leagues**, proving its pro
 
 ---
 
-## 🗂️ Project Structure
-
-```
-/opt/sicken_reloaded/
-├── __main__.py              # Entry point - starts SickenConcurrent
-├── agent/                   # VM Agent (Socket.IO client)
-│   ├── __main__.py          # PTY-based terminal emulator + command executor
-│   ├── agent.py             # Standalone agent module
-│   ├── config.yaml          # Agent configuration
-│   ├── adisconfig/          # Bundled config loader
-│   └── adislog/             # Bundled logging library
-├── configs/                 # YAML configuration files
-│   ├── sicken-concurrent.yaml
-│   ├── sicken-concurrent_workers.yaml
-│   ├── sicken-paths.yaml
-│   ├── events.yaml              # Event routing definitions
-│   ├── redis.yaml               # Redis connection settings
-│   ├── sicken-events_redis.yaml
-│   ├── sicken-gui.yaml
-│   ├── sicken-agent_server.yaml
-│   ├── sicken-deepseek_llm_commands.yaml
-│   ├── sicken-llamacpp_llm_commands.yaml
-│   ├── sicken-classification.yaml
-│   ├── sicken-web_worker.yaml
-│   └── sicken-log_worker.yaml
-├── sicken_concurrent/       # Process manager (core)
-│   ├── __init__.py          # Main SickenConcurrent class
-│   ├── workers_manager.py   # Worker lifecycle management
-│   ├── scheduler.py         # In-process task scheduler
-│   ├── daemon.py            # Unix daemonization support
-│   ├── constants/
-│   ├── adisconfig/
-│   └── adislog/
-├── workers/                 # Modular worker implementations
-│   ├── sicken-log_worker/
-│   ├── sicken-events_redis/
-│   ├── sicken-deepseek_llm_commands/
-│   ├── sicken-llamacpp_llm_commands/
-│   ├── sicken-gui/          # wxPython GUI
-│   ├── sicken-classification/
-│   ├── sicken-agent_server/ # Socket.IO server
-│   ├── sicken-web_worker/   # Firecrawl integration
-│   └── sicken-session_manager/  # Reserved (empty stub)
-├── modules/                 # Shared modules
-│   ├── sicken/              # Core Sicken logic
-│   │   ├── DB/              # Chats, profiles, memories, knowledge, classifications
-│   │   ├── GUI/             # GUI frame + pages (chat, logs, memories, history)
-│   │   ├── config/          # Configuration helpers
-│   │   ├── events_redis/    # Redis Pub/Sub event bus
-│   │   ├── knowledge/       # Knowledge base
-│   │   ├── log/             # Redis log emitters & probes
-│   │   ├── memories/        # Memory system
-│   │   └── paths/           # Path resolution
-│   └── adistools/           # Shared tooling
-├── files/sicken/            # Static assets
-│   ├── classifications.yaml # Memory classification definitions
-│   ├── knowledge.yaml       # Knowledge base data
-│   ├── commands_help.yaml   # GUI commands help
-│   └── views/gui/chat.view  # Chat HTML template
-├── tools/                   # Utility scripts
-│   ├── load_classifications.py
-│   └── load_knowledge.py
-├── install/                 # Installation scripts
-│   ├── install_debian_12.sh
-│   ├── install_debian_13.sh
-│   ├── install_astra_1.8.sh
-│   ├── install_macos.sh
-│   ├── install_windows11.sh
-│   └── readme.md
-├── docs/                    # Documentation
-│   ├── diagrams/            # agent.md, concurrent.md
-│   ├── img/
-│   ├── installation_debian_12.md
-│   └── installation_macos.md
-├── logs/                    # Application logs
-├── files/screenshots/       # GUI chat screenshots
-└── systemd/                 # systemd service definition
-    └── sicken.service
-```
-
----
-
-## 📦 Dependencies
-
-### Runtime
-
-- **Python 3.11+** with `numpy`, `openai`, `eventlet`, `flask`, `flask-socketio`, `python-socketio`, `psutil`, `tabulate`, `colored`, `pymongo`, `pyyaml`, `websockets`, `websocket-client`, `wxpython`, `mistune`, `firecrawl`, `redis`
-- **VM Agent** additionally needs `pyte` and `python-socketio`
-- **MongoDB 8.0** — Primary data store
-- **Redis 7+** (or **Memurai** on Windows) — Event bus & log pipeline
-
----
-
-
-## 👤 Author
+## Author
 
 **Adrian Chojnicki**
 
@@ -414,7 +1116,7 @@ Sicken competed and won **three consecutive TryHackMe leagues**, proving its pro
 
 ---
 
-## ☕ Support
+## Support
 
 If you like Sicken, consider buying me a coffee!
 
@@ -422,7 +1124,7 @@ If you like Sicken, consider buying me a coffee!
 
 ---
 
-## 📄 License
+## License
 
 This project is proprietary software. All rights reserved.
 

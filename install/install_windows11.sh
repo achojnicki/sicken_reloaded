@@ -44,7 +44,6 @@ run cd /c/sicken_reloaded
 
 print "1st stage installation of dependencies(may take a while)"
 run "winget install -e --id Python.Python.3.12 --disable-interactivity --accept-package-agreements --scope machine"
-run "winget install -e --id ffmpeg --disable-interactivity --accept-package-agreements --scope machine"
 
 print "2nd stage installation of dependencies(may take a while)"
 run "py -3.12 -m pip install --upgrade setuptools wheel"
@@ -61,5 +60,5 @@ run "mkdir /c/sicken_reloaded/files/screenshots"
 run "touch /c/sicken_reloaded/logs/sicken-concurrent.log"
 
 print "Installation complete."
-print "Type command py -3.12 /opt/sicken_reloaded to start sicken. Do not forget to update the API keys in config files or re-configure Sicken to work with local llama.cpp instance"
+print "Type command py -3.12 c:\sicken_reloaded to start sicken. Do not forget to update the API keys in config files or re-configure Sicken to work with local llama.cpp instance"
 read nothing
