@@ -19,11 +19,6 @@ When installing in a virtual machine, allocate **at least 8 GB RAM** and **2+ CP
 | `install_debian_12.sh` | Debian 12 (Python 3.11) |
 | `install_debian_13.sh` | Debian 13 (Python 3.13) |
 | `install_astra_1.8.sh` | Astra Linux 1.8 (same dependency set as Debian 12) |
-| `install_macos.sh` | macOS (hardcodes the Apple Silicon Homebrew Python path; see the Intel note in the root README) |
+| `install_macos_apple_silicon.sh` | macOS Apple Silicon |
+| `install_macos_intel.sh` | macOS Intel |
 | `install_windows11.sh` | Windows 11 (Python 3.12, MongoDB, Memurai) |
-
-## Installer notes
-
-- The macOS installer calls `/opt/homebrew/bin/python3.12`; on Intel Macs, change it to `/usr/local/bin/python3.12`.
-
-> ⚠️ Installers may lag behind the current dependency set. If a package import fails after installation, install the missing package with the same Python interpreter that launches Sicken.

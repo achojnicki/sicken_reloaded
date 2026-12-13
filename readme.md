@@ -242,7 +242,6 @@ These paths are hardcoded in `configs/sicken-paths.yaml`. If you install somewhe
 - Run **Sicken itself** as your normal desktop user, not as root — the GUI needs access to your graphical session.
 - The installers create the runtime directories `logs/` and `files/screenshots/` and make the concurrent log writable. If yours skipped one, see the [post-install checklist](#post-install-checklist).
 
-> ⚠️ The installers may lag behind the current dependency set. Check [`install/readme.md`](install/readme.md) before reporting installer problems.
 
 ### Debian 12 / 13
 
