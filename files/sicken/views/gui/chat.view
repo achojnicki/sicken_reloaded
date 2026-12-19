@@ -1,28 +1,194 @@
 <html>
   <head>
     <style>
-      body, html {margin: 0px; padding: 0px; background: rgb(32, 34, 39);}
+      /* Sicken.ai desktop GUI - palette mirroring sicken_website/assets/style.css
+         and workers/sicken-webinterface/static/css/style.css */
 
-      p {line-break: normal; margin: 0p, padding: 0px;}
-      h1,h2,h3,h4,h5,h6 {margin: 0px; padding: 0px;}
-      ul, ol, li {margin: 0px;}
-      pre {overflow-x: scroll;overflow-y: hidden, width: auto;}
+      html, body {
+        margin: 0px; padding: 0px;
+        height: 100%;
+        /* Only #chat_container scrolls. Without this the document itself also
+           gets a scrollbar (the container used to be 100% + its padding tall),
+           which is what showed up as a second scrollbar on the right. */
+        overflow: hidden;
+        background-color: rgb(7, 8, 11);
+        color: rgb(221, 228, 238);
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        font-size: 14.5px;
+        line-height: 1.55;
+        -webkit-font-smoothing: antialiased;
+      }
 
+      body {
+        background-image:
+          radial-gradient(900px 420px at 78% 6%, rgba(129, 90, 156, .075), transparent 62%),
+          radial-gradient(700px 380px at 12% 22%, rgba(183, 142, 214, .05), transparent 65%);
+      }
 
-      #chat_container {margin: 5px;height: 100%; overflow: auto;padding-bottom: 5px;}
-      .top{background: rgb(43, 45, 49); display: flex; flex-flow: row nowrap; justify-content: left; align-content: left; align-items: left; border-bottom: solid 1px black;border-top:solid 1px black;}
-      .sickens_message_div, .users_message_div {padding: 5px; margin: 5px;margin-bottom: 20px; border-radius: 15px; width: fit-content;max-width: 400px;background: rgb(129,90,156);border: solid 1px rgb(129,90,156)}
-      .sickens_message_div {margin-left: 5px; margin-right: auto; /*background: rgb(129,90,156);border: solid 1px rgb(129,90,156)*/}
-      .system_message_div {margin-left: 5px; margin-right: auto; background: gray;border:margin-bottom: 20px; lightgray;padding: 5px; margin: 5px; width: fit-content;max-width: 700px}
-      .users_message_div {margin-right: 5px; margin-left: auto; /*background: rgb(19,122,127);border: solid 1px rgb(19,122,127)*/}
-      .horizontal_container {min-width: 100%; width: 100%}
-      ::-webkit-scrollbar {width: 10px;height: 10px;}
-      ::-webkit-scrollbar-thumb {background: rgba(90, 90, 90);}
-      ::-webkit-scrollbar-track {background: rgba(0, 0, 0, 0.2);}
+      ::selection {background: rgba(129, 90, 156, .25); color: #fff;}
+
+      p {line-break: normal; margin: 0px; padding: 0px;}
+      p + p {margin-top: 8px;}
+      h1, h2, h3, h4, h5, h6 {margin: 12px 0px 6px; padding: 0px; font-size: 15px; color: rgb(221, 228, 238);}
+      h1:first-child, h2:first-child, h3:first-child {margin-top: 0px;}
+      ul, ol {margin: 6px 0px; padding-left: 22px;}
+      li {margin: 2px 0px;}
+      a {color: rgb(183, 142, 214); text-decoration: none; border-bottom: 1px dotted rgba(183, 142, 214, .5);}
+      a:hover {border-bottom-style: solid;}
+      hr {border: none; border-top: 1px solid rgba(255, 255, 255, .075); margin: 12px 0px;}
+
+      blockquote {
+        margin: 8px 0px; padding: 6px 12px;
+        border-left: 3px solid rgba(129, 90, 156, .45);
+        background: rgba(129, 90, 156, .07);
+        border-radius: 0px 8px 8px 0px;
+        color: rgb(168, 178, 194);
+      }
+
+      code {
+        font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+        font-size: 12.8px;
+      }
+      :not(pre) > code {
+        color: #e7d9f3;
+        background: rgba(129, 90, 156, .07);
+        border: 1px solid rgba(129, 90, 156, .13);
+        padding: 1px 5px;
+        border-radius: 5px;
+      }
+
+      pre {
+        margin: 10px 0px;
+        padding: 12px;
+        overflow-x: auto;
+        overflow-y: hidden;
+        background: rgb(5, 7, 11);
+        border: 1px solid rgba(255, 255, 255, .075);
+        border-radius: 10px;
+        color: rgb(216, 196, 233);
+        white-space: pre;
+      }
+      pre code {background: none; border: none; padding: 0px; color: inherit;}
+
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        margin: 10px 0px;
+        font-size: 13.5px;
+      }
+      th, td {
+        border: 1px solid rgba(255, 255, 255, .075);
+        padding: 7px 11px;
+        text-align: left;
+        vertical-align: top;
+      }
+      th {background: rgba(129, 90, 156, .16); color: rgb(221, 228, 238); font-weight: 600; white-space: nowrap;}
+      tbody tr:nth-child(even) td {background: rgba(255, 255, 255, .02);}
+
+      #chat_container {
+        margin: 0px;
+        padding: 10px 10px 14px 10px;
+        height: 100%;
+        overflow: auto;
+        /* border-box: the padding must not be added on top of the 100% height,
+           otherwise the container is taller than the view and the document
+           grows a second scrollbar next to this one. */
+        box-sizing: border-box;
+      }
+
+      .top {
+        background: rgba(7, 8, 11, .78);
+        display: flex; flex-flow: row nowrap;
+        justify-content: left; align-content: left; align-items: left;
+        border-bottom: solid 1px rgba(255, 255, 255, .075);
+        border-top: solid 1px rgba(255, 255, 255, .075);
+      }
+
+      .sickens_message_div, .users_message_div {
+        padding: 9px 14px;
+        margin: 0px 0px 14px 0px;
+        border-radius: 15px;
+        width: fit-content;
+        max-width: 400px;
+        background: rgba(17, 21, 30, .92);
+        border: 1px solid rgba(255, 255, 255, .075);
+        color: rgb(221, 228, 238);
+        overflow-wrap: anywhere;
+      }
+
+      .sickens_message_div {
+        border-left: 2px solid rgb(183, 142, 214);
+      }
+
+      .users_message_div {
+        background: linear-gradient(135deg, rgba(129, 90, 156, .22), rgba(183, 142, 214, .10));
+        border-color: rgba(183, 142, 214, .28);
+      }
+
+      .system_message_div {
+        margin: 0px auto 14px auto;
+        padding: 8px 12px;
+        width: fit-content;
+        max-width: 700px;
+        border: 1px dashed rgba(255, 255, 255, .14);
+        border-radius: 12px;
+        background: rgba(17, 21, 30, .55);
+        color: rgb(168, 178, 194);
+        font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+        font-size: 12.5px;
+      }
+      .system_message_div pre {
+        margin: 0px; padding: 0px; border: none; background: none;
+        color: inherit; font-size: 12.5px; white-space: pre-wrap;
+      }
+
+      .horizontal_container {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        width: 100%;
+        box-sizing: border-box;
+      }
+      .horizontal_container.user_container {flex-direction: row-reverse;}
+
+      /* A raster (64x64) image scaled to 32px: an SVG <img> rendered through
+         CSS filters can split into tiles at fractional zoom/DPI and show a
+         shifted seam. The glow is a plain background gradient - no filter. */
+      .message_avatar {
+        flex: none;
+        width: 32px; height: 32px;
+        margin-top: 6px;
+        object-fit: contain;
+        background: radial-gradient(circle at 50% 50%, rgba(183, 142, 214, .28), transparent 68%);
+      }
+      .user_container .message_avatar {opacity: .65; background: none;}
+
+      ::-webkit-scrollbar {width: 10px; height: 10px;}
+      ::-webkit-scrollbar-thumb {
+        background: rgba(255, 255, 255, .10);
+        border-radius: 99px;
+        border: 2px solid transparent;
+        background-clip: content-box;
+      }
+      ::-webkit-scrollbar-thumb:hover {background: rgba(255, 255, 255, .18); background-clip: content-box;}
+      ::-webkit-scrollbar-track {background: transparent;}
     </style>
     <script>
       autoscroll=true;
       st=1000;
+
+      /* the Sicken mark (same logo as the web interface), embedded so the view
+         works no matter where it is loaded from */
+      var SICKEN_LOGO="data:image/png;base64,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";
+
+      function make_avatar() {
+        var avatar=document.createElement('img');
+        avatar.className='message_avatar';
+        avatar.src=SICKEN_LOGO;
+        avatar.alt='';
+        avatar.draggable=false;
+        return avatar;
+      }
       function scroll() {
         if (autoscroll==true) {
           chat_container=document.getElementById('chat_container');
@@ -32,14 +198,15 @@
       }
       function add_user_message(message) {
         horizontal=document.createElement('div');
-        horizontal.classList.add("horizontal_container");
+        horizontal.classList.add("horizontal_container","user_container");
         users=document.createElement('div');
         users.classList.add('users_message_div');
-        horizontal.appendChild(users);
         p=document.createElement('p');
         p.innerHTML=message;
         p.classList.add('users_message_p');
         users.appendChild(p);
+        horizontal.appendChild(make_avatar());
+        horizontal.appendChild(users);
         chat_container=document.getElementById('chat_container').appendChild(horizontal);
         scroll();
       }
@@ -49,11 +216,12 @@
         horizontal.classList.add("horizontal_container");
         sickens=document.createElement('div');
         sickens.classList.add('sickens_message_div');
-        horizontal.appendChild(sickens);
         p=document.createElement('p');
         p.innerHTML=message;
         p.classList.add('sickens_message_p');
         sickens.appendChild(p);
+        horizontal.appendChild(make_avatar());
+        horizontal.appendChild(sickens);
         chat_container=document.getElementById('chat_container').appendChild(horizontal);
         scroll();
       }
@@ -78,7 +246,13 @@
 
       addEventListener("resize", onresize);
       function onresize(e) {
-        document.getElementById('chat_container').style.height=window.innerHeight-15;
+        var container=document.getElementById('chat_container');
+
+        if (container) {
+          /* box-sizing is border-box, so the padding is inside this height -
+             the container fits the view exactly and no document scrollbar appears */
+          container.style.height=window.innerHeight+'px';
+        }
       };
     </script>
   </head>
@@ -87,4 +261,3 @@
     </div>
   </body>
 </html>
-

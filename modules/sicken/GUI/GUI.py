@@ -1,3 +1,4 @@
+from sicken.GUI.icon import set_window_icon
 from sicken.GUI.pages.chat_page import Chat_Page
 from sicken.GUI.pages.historic_chats_page import Historic_Chats_Page
 from sicken.GUI.pages.logs_page import Logs_Page
@@ -27,6 +28,8 @@ class Sicken_GUI(wx.Frame):
 		self._notebook.AddPage(self._memories_page, "Memories")
 		self._notebook.AddPage(self._historic_chats_page, "Historic Chats")
 
+
+		set_window_icon(self, self._root)
 
 		self.Bind(wx.EVT_CLOSE, self._on_close)
 

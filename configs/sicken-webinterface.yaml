@@ -1,0 +1,27 @@
+# Configuration of the sicken-webinterface worker.
+# The worker exposes a Flask backend + browser frontend for Sicken.
+log:
+  debug: false
+
+user:
+  username: username
+
+mongo:
+  host: localhost
+  port: 27017
+  db: sicken
+
+webinterface:
+  # Address to bind the HTTP server to.
+  # Use 127.0.0.1 to keep it local, 0.0.0.0 to expose it on every interface.
+  host: 10.0.0.126
+  port: 8088
+  secret_key: long_random_key_here
+
+  title: Sicken.ai
+  subtitle: Personal AI companion
+
+  # Value of "message_source" for messages originating from this interface.
+  message_source: sicken-webinterface
+
+  max_message_length: 8000

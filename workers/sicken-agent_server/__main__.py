@@ -28,6 +28,9 @@ import functools
 class agent_server:
 	project_name="sicken-agent_server"
 
+	NO_AGENTS_ONLINE_DESCRIPTION="No connection with the VM. No agents online."
+	PROCESS_UNKNOWN_DESCRIPTION="The process with the given process_uuid is unknown to the agent_server. It was probably never spawned or the agent_server has been restarted since it was spawned."
+
 	def __init__(self, application, socketio):
 		self.application=application
 		self.socketio=socketio
@@ -147,54 +150,125 @@ class agent_server:
 					self._agents[agent_uuid]['last_ping']=time()
 
 
+	def _agents_sids(self):
+		with self._agents_lock:
+			return [self._agents[agent_uuid]['sid'] for agent_uuid in self._agents]
+
+	def _process_error_response(self, process_uuid, command, status_description, exit_code=None):
+		self._log.warning(f'Reporting a process error. process_uuid: {process_uuid}, status_description: {status_description}')
+		self._events.event(
+			event_name="terminal_snapshot",
+			event_data={
+				"process_uuid": process_uuid,
+				"command": command,
+				"terminal_snapshot": None,
+				"status": "Error",
+				"status_description": status_description,
+				"exit_code": exit_code
+				}
+			)
+
 	def _spawn_process_request(self, data):
 		process_uuid=data['process_uuid']
+		command=data['command']
 
 		with self._processes_lock:
 			self._processes[process_uuid]={
 				"process_uuid": process_uuid,
-				"command": data['command']
+				"command": command
 			}
-		
-		for agent in self._agents:
 
+		sids=self._agents_sids()
+
+		if not sids:
+			self._log.warning(f'A spawn process request received, but there are no agents online. process_uuid: {process_uuid}, command: {command}')
+			self._process_error_response(
+				process_uuid=process_uuid,
+				command=command,
+				status_description=self.NO_AGENTS_ONLINE_DESCRIPTION
+				)
+			return
+
+		for sid in sids:
 			self.socketio.emit(
 				'spawn_process_request',
 					{
-					"process_uuid": self._processes[process_uuid]['process_uuid'],
-					"command": self._processes[process_uuid]['command']
+					"process_uuid": process_uuid,
+					"command": command
 					},
-				to=self._agents[agent]['sid']
+				to=sid
 				)
 
 	def _terminal_snapshot_request(self, data):
 		process_uuid=data['process_uuid']
 
-		
-		for agent in self._agents:
+		with self._processes_lock:
+			process=self._processes.get(process_uuid)
 
+		if process is None:
+			self._log.warning(f'A terminal snapshot request received for an unknown process. process_uuid: {process_uuid}')
+			self._process_error_response(
+				process_uuid=process_uuid,
+				command=None,
+				status_description=self.PROCESS_UNKNOWN_DESCRIPTION
+				)
+			return
+
+		sids=self._agents_sids()
+
+		if not sids:
+			self._log.warning(f'A terminal snapshot request received, but there are no agents online. process_uuid: {process_uuid}')
+			self._process_error_response(
+				process_uuid=process_uuid,
+				command=process['command'],
+				status_description=self.NO_AGENTS_ONLINE_DESCRIPTION
+				)
+			return
+
+		for sid in sids:
 			self.socketio.emit(
 				'terminal_snapshot_request',
 					{
-					"process_uuid": self._processes[process_uuid]['process_uuid'],
+					"process_uuid": process_uuid,
 					},
-				to=self._agents[agent]['sid']
+				to=sid
 				)
 
 	def _terminal_characters_request(self, data):
 		process_uuid=data['process_uuid']
 		characters_string=data['characters_string']
 
-		
-		for agent in self._agents:
+		with self._processes_lock:
+			process=self._processes.get(process_uuid)
 
+		sids=self._agents_sids()
+
+		if not sids:
+			self._log.warning(f'A terminal characters request received, but there are no agents online. process_uuid: {process_uuid}')
+			self._process_error_response(
+				process_uuid=process_uuid,
+				command=process['command'] if process else None,
+				status_description=self.NO_AGENTS_ONLINE_DESCRIPTION
+				)
+			return
+
+		if process is None:
+			self._log.warning(f'A terminal characters request received for an unknown process. process_uuid: {process_uuid}')
+			self._process_error_response(
+				process_uuid=process_uuid,
+				command=None,
+				status_description=self.PROCESS_UNKNOWN_DESCRIPTION
+				)
+			return
+
+		for sid in sids:
 			self.socketio.emit(
 				'terminal_characters_request',
 					{
-					"process_uuid": self._processes[process_uuid]['process_uuid'],
+					"process_uuid": process_uuid,
 					"characters_string": characters_string
 					},
-				to=self._agents[agent]['sid']
+				to=sid
 				)
 
 	def _process_terminal_snapshot_response(self, data):
@@ -202,10 +276,11 @@ class agent_server:
 			event_name="terminal_snapshot",
 			event_data={
 				"process_uuid": data['process_uuid'],
-				"command": data['command'],
-				"terminal_snapshot": data['terminal_snapshot'],
-				"status": data['status'],
-				"exit_code": data['exit_code']
+				"command": data.get('command'),
+				"terminal_snapshot": data.get('terminal_snapshot'),
+				"status": data.get('status'),
+				"status_description": data.get('status_description'),
+				"exit_code": data.get('exit_code')
 				}
 			)
 
@@ -221,8 +296,11 @@ class agent_server:
 				"stderr": None,
 				"timeout": timeout
 			}
-		if self._agents:
-			for agent in self._agents:
+
+		sids=self._agents_sids()
+
+		if sids:
+			for sid in sids:
 				self.socketio.emit(
 					'command_request',
 						{
@@ -230,9 +308,10 @@ class agent_server:
 						"command": self._commands[command_uuid]['command'],
 						"timeout": self._commands[command_uuid]['timeout']
 						},
-					to=self._agents[agent]['sid']
+					to=sid
 					)
 		else:
+			self._log.warning(f'A command execution request received, but there are no agents online. command_uuid: {command_uuid}')
 			self._events.event(
 				event_name="command_executed",
 				event_data={
@@ -242,7 +321,7 @@ class agent_server:
 					"stdout": None,
 					"stderr": None,
 					"status": "Error",
-					"status_description": "No connection with the VM. No agents online." 
+					"status_description": self.NO_AGENTS_ONLINE_DESCRIPTION
 					}
 				)
 

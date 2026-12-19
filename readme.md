@@ -6,7 +6,7 @@
 
 > **A modular, multi-platform AI assistant with a VM agent, persistent memory, a knowledge base, an event-driven Redis backbone, and a native wxPython GUI.**
 
-Sicken is not a hosted chatbot — it is an **AI companion that runs on your own infrastructure**. You install it, point it at an LLM (DeepSeek or a local `llama.cpp` server), and talk to it through a desktop application. It can also execute commands on a separate machine through the **VM agent**, which makes it useful for system administration, CTF practice, and security labs.
+Sicken.ai is not a hosted chatbot — it is an **AI companion that runs on your own infrastructure**. You install it, point it at an LLM (DeepSeek or a local `llama.cpp` server), and talk to it through a desktop application. It can also execute commands on a separate machine through the **VM agent**, which makes it useful for system administration, CTF practice, and security labs.
 
 **Current version:** `v3` — the *Redis* release (commit `c333538`).
 
@@ -15,7 +15,7 @@ Sicken is not a hosted chatbot — it is an **AI companion that runs on your own
 ## Table of Contents
 
 - [What's new in v3](#whats-new-in-v3)
-- [How Sicken works](#how-sicken-works)
+- [How Sicken.ai works](#how-sickenai-works)
 - [Features](#features)
 - [Workers](#workers)
 - [Requirements](#requirements)
@@ -35,8 +35,9 @@ Sicken is not a hosted chatbot — it is an **AI companion that runs on your own
   - [Paths](#7-paths)
   - [Agent server](#8-agent-server-optional)
 - [Database bootstrap](#database-bootstrap)
-- [Running Sicken](#running-sicken)
+- [Running Sicken.ai](#running-sickenai)
 - [Using the GUI](#using-the-gui)
+- [Using the web interface](#using-the-web-interface)
 - [VM Agent](#vm-agent)
 - [Multiple instances](#multiple-instances)
 - [Operations](#operations)
@@ -59,7 +60,7 @@ Sicken is not a hosted chatbot — it is an **AI companion that runs on your own
 | Change | Details |
 |--------|---------|
 | 🔁 **RabbitMQ → Redis** | The event bus and the log pipeline use **Redis Pub/Sub** — no Erlang/AMQP installation required |
-| 🧬 **Multiple instances** | Several Sicken instances can run on one machine, isolated by a per-instance `SICKEN_SESSION_UUID` |
+| 🧬 **Multiple instances** | Several Sicken.ai instances can run on one machine, isolated by a per-instance `SICKEN_SESSION_UUID` |
 | 📸 **Chat screenshots** | Capture the whole conversation as a PNG from the GUI |
 | 💬 **Chat history & profiles** | *Historic Chats* tab and multi-user profiles stored in MongoDB |
 | 🖥️ **llama.cpp backend** | New `sicken-llamacpp_llm_commands` worker for local inference through an OpenAI-compatible server |
@@ -69,9 +70,9 @@ Sicken is not a hosted chatbot — it is an **AI companion that runs on your own
 
 ---
 
-## How Sicken works
+## How Sicken.ai works
 
-Sicken is a supervisor (`sicken-concurrent`) plus a set of independent worker processes. The supervisor generates a `SICKEN_SESSION_UUID`, injects it into every worker, and keeps the worker count topped up.
+Sicken.ai is a supervisor (`sicken-concurrent`) plus a set of independent worker processes. The supervisor generates a `SICKEN_SESSION_UUID`, injects it into every worker, and keeps the worker count topped up.
 
 - **Workers → Workers:** Redis Pub/Sub on `sicken-events_<session_uuid>`
 - **Logs:** Redis Pub/Sub on `logs_<session_uuid>`
@@ -176,7 +177,7 @@ sequenceDiagram
 |---------|-------------|
 | 🌍 **Multi-Platform** | Debian 12/13, Astra Linux 1.8, macOS (Apple Silicon & Intel), Windows 11 |
 | 🧠 **Multiple LLM Backends** | DeepSeek API or a local `llama.cpp` server (OpenAI-compatible API) |
-| 🧬 **Multi-Instance** | Several independent Sicken instances on one host |
+| 🧬 **Multi-Instance** | Several independent Sicken.ai instances on one host |
 | 💾 **Persistent Memories** | Classification-based memory system stored in MongoDB |
 | 📚 **Knowledge Base** | Categorized knowledge with group-based organization (optional; empty by default) |
 | 🤖 **VM Agent** | Execute non-interactive commands and interactive PTY processes on a target machine |
@@ -195,6 +196,7 @@ sequenceDiagram
 | `sicken-log_worker` | Stores logs in MongoDB and forwards them to the GUI | ✅ on | ✅ Yes |
 | `sicken-events_redis` | Routes events between workers over Redis Pub/Sub | ✅ on | ✅ Yes |
 | `sicken-gui` | wxPython desktop interface | ✅ on | ✅ Yes |
+| `sicken-webinterface` | Flask backend + browser frontend (chat, logs, historic chats) | ✅ on | 🔄 Optional |
 | `sicken-deepseek_llm_commands` | DeepSeek-powered responses and tool calls | ✅ on | 🔄 One LLM |
 | `sicken-llamacpp_llm_commands` | Local `llama.cpp` responses and tool calls | ❌ off | 🔄 One LLM |
 | `sicken-classification` | Classifies messages into memories using DeepSeek | ✅ on | 🔄 Optional |
@@ -202,7 +204,7 @@ sequenceDiagram
 | `sicken-agent_server` | Socket.IO bridge between the LLM and a VM agent | ❌ off | 🔄 Optional |
 | `sicken-session_manager` | Reserved placeholder (empty stub) | ❌ off | ⏸️ Inactive |
 
-> **Important:** At least one `*_llm_commands` worker must be enabled, otherwise Sicken receives your messages but never answers.
+> **Important:** At least one `*_llm_commands` worker must be enabled, otherwise Sicken.ai receives your messages but never answers.
 
 > **Important:** `sicken-classification` always calls the **DeepSeek API**, even when the main LLM is local `llama.cpp`. For a fully local setup, either disable `sicken-classification` or accept that memory classification leaves your machine.
 
@@ -229,17 +231,17 @@ sequenceDiagram
 
 ### Before you start
 
-Sicken expects to live in these locations:
+Sicken.ai expects to live in these locations:
 
 | OS | Project directory |
 |----|-------------------|
 | Linux / macOS | `/opt/sicken_reloaded` |
 | Windows | `C:\sicken_reloaded` |
 
-These paths are hardcoded in `configs/sicken-paths.yaml`. If you install somewhere else, update that file before starting Sicken.
+These paths are hardcoded in `configs/sicken-paths.yaml`. If you install somewhere else, update that file before starting Sicken.ai.
 
 - Run the **installer** as `root` (Linux) or `Administrator` (Windows).
-- Run **Sicken itself** as your normal desktop user, not as root — the GUI needs access to your graphical session.
+- Run **Sicken.ai itself** as your normal desktop user, not as root — the GUI needs access to your graphical session.
 - The installers create the runtime directories `logs/` and `files/screenshots/` and make the concurrent log writable. If yours skipped one, see the [post-install checklist](#post-install-checklist).
 
 
@@ -297,7 +299,7 @@ The PowerShell/Bash installer (`install/install_windows11.sh`) installs:
 - **MongoDB Server**
 - **Memurai** (Redis for Windows)
 
-Run it from Git Bash or WSL as Administrator, then start Sicken with:
+Run it from Git Bash or WSL as Administrator, then start Sicken.ai with:
 
 ```bat
 py -3.12 C:\sicken_reloaded
@@ -316,7 +318,7 @@ py -3.12 C:\sicken_reloaded
    chmod 666 /opt/sicken_reloaded/logs/sicken-concurrent.log
    ```
 
-2. **Give your desktop user write access** to the directories Sicken updates:
+2. **Give your desktop user write access** to the directories Sicken.ai updates:
 
    ```bash
    sudo chown -R "$USER":"$USER" /opt/sicken_reloaded/logs /opt/sicken_reloaded/files/screenshots
@@ -348,17 +350,17 @@ py -3.12 C:\sicken_reloaded
    python3 -c "import wx, redis, pymongo, openai, socketio, yaml; print('Sicken dependencies OK')"
    ```
 
-   Use the same interpreter you will use to launch Sicken. If this fails, re-run the installer or install the missing package with that interpreter's `pip`.
+   Use the same interpreter you will use to launch Sicken.ai. If this fails, re-run the installer or install the missing package with that interpreter's `pip`.
 
 ---
 
 ## Configuration
 
-All configuration files live in `configs/`. They are YAML and are read at worker startup — **restart Sicken after changing them**.
+All configuration files live in `configs/`. They are YAML and are read at worker startup — **restart Sicken.ai after changing them**.
 
 ### 1. Set your identity
 
-Sicken uses your name in two places:
+Sicken.ai uses your name in two places:
 
 | File | Key | Purpose |
 |------|-----|---------|
@@ -427,7 +429,7 @@ sicken-llamacpp_llm_commands:
   gid: 7676
 ```
 
-Then point Sicken at your OpenAI-compatible `llama.cpp` server:
+Then point Sicken.ai at your OpenAI-compatible `llama.cpp` server:
 
 ```yaml
 # configs/sicken-llamacpp_llm_commands.yaml
@@ -492,7 +494,7 @@ mongo:
   db: sicken
 ```
 
-> 💡 To give each Sicken instance a separate dataset, change `mongo.db` to a different database name in **every** config for that instance. Event isolation alone does not separate stored chats.
+> 💡 To give each Sicken.ai instance a separate dataset, change `mongo.db` to a different database name in **every** config for that instance. Event isolation alone does not separate stored chats.
 
 ### 5. Enable or disable workers
 
@@ -584,7 +586,7 @@ SCREENSHOTS_DIR:
 
 ### 8. Agent server (optional)
 
-If you want Sicken to control a VM, enable the agent server and configure it:
+If you want Sicken.ai to control a VM, enable the agent server and configure it:
 
 ```yaml
 # configs/sicken-agent_server.yaml
@@ -614,7 +616,7 @@ sicken-agent_server:
 
 ## Database bootstrap
 
-Sicken needs the classification definitions before it can build memories.
+Sicken.ai needs the classification definitions before it can build memories.
 
 ### Memory classifications (required for memories)
 
@@ -628,7 +630,7 @@ If your checkout still uses the older name, run `tools/load_classifications.py` 
 
 ### Knowledge base (intentionally empty)
 
-`files/sicken/knowledge.yaml` is **intentionally empty in v3**. Sicken works without it, and there is no need to load anything yet. The knowledge base is reserved for a future plan.
+`files/sicken/knowledge.yaml` is **intentionally empty in v3**. Sicken.ai works without it, and there is no need to load anything yet. The knowledge base is reserved for a future plan.
 
 The loader remains available for that future work:
 
@@ -651,7 +653,7 @@ mongosh sicken --eval 'db.knowledge_groups.drop(); db.knowledge.drop()'
 
 ---
 
-## Running Sicken
+## Running Sicken.ai
 
 ### Manual start
 
@@ -669,18 +671,31 @@ python3.12 /opt/sicken_reloaded
 py -3.12 C:\sicken_reloaded
 ```
 
-Start Sicken from your **desktop session**, not over a headless SSH connection: the GUI worker needs a display.
+Start Sicken.ai from your **desktop session**, not over a headless SSH connection: the GUI worker needs a display.
 
-### Stopping Sicken
+### Stopping Sicken.ai
 
 - Close the GUI window. The GUI asks the supervisor to stop using a platform-specific signal.
-- Or press `Ctrl+C` in the terminal where Sicken is running.
+- Or press `Ctrl+C` in the terminal where Sicken.ai is running.
 
 ---
 
 ## Using the GUI
 
 The `sicken-gui` worker is a native wxPython application with four tabs.
+
+The chat view used by the Chat and Historic Chats tabs (an embedded web view)
+is styled with the same dark palette as the website and the web interface:
+background `#07080b`, bubbles `rgba(17,21,30,.92)` / purple gradient, accents
+`#815a9c` and `#b78ed6`, text `#dde4ee`. The styles live in
+`files/sicken/views/gui/chat.view`, and every message shows the Sicken.ai logo as
+its avatar (a 64x64 PNG embedded as a data URI, so the view works from any
+location - a raster copy avoids SVG tile seams at fractional zoom/DPI).
+Native wx controls keep the look of the platform.
+
+The window icon - also set on the log/memory detail windows - is the same
+Sicken.ai mark the browser interface uses (`files/sicken/views/gui/logo.ico` and
+`logo.png`, applied by `modules/sicken/GUI/icon.py`).
 
 ### Chat
 
@@ -692,7 +707,7 @@ The `sicken-gui` worker is a native wxPython application with four tabs.
 | **Screenshot** | Captures the full conversation to a PNG |
 | **Autoscroll** | Keeps the view pinned to the newest message |
 
-The chat renders Sicken's replies as Markdown. Tool calls, function output, and system messages are shown as separate grey blocks.
+The chat renders Sicken.ai's replies as Markdown. Tool calls, function output, and system messages are shown as separate grey blocks.
 
 **Screenshots** are written to:
 
@@ -700,7 +715,7 @@ The chat renders Sicken's replies as Markdown. Tool calls, function output, and 
 /opt/sicken_reloaded/files/screenshots/Sicken_screenshot_<YYYY-MM-DD>_<HH-MM-SS>.png
 ```
 
-The capture code scrolls the chat container and stitches the page, so keep the Sicken window visible and uncovered while the capture runs. On Linux, `WEBKIT_DISABLE_COMPOSITING_MODE=1` is set by the worker manager to avoid black captures.
+The capture code scrolls the chat container and stitches the page, so keep the Sicken.ai window visible and uncovered while the capture runs. On Linux, `WEBKIT_DISABLE_COMPOSITING_MODE=1` is set by the worker manager to avoid black captures.
 
 ### Logs
 
@@ -722,7 +737,7 @@ A live grid of every log line from every worker:
 
 - The left list shows known user profiles.
 - Select a profile to see its memories on the right.
-- Columns: classification group, classification name, memory value, and Sicken's comment.
+- Columns: classification group, classification name, memory value, and Sicken.ai's comment.
 - **Double-click a memory** to open the details window.
 
 If the list is empty, either no memories have been classified yet, or `sicken-classification` is disabled / has no valid DeepSeek key.
@@ -751,6 +766,40 @@ Disable both in production if you do not want users poking at the embedded brows
 
 ---
 
+## Using the web interface
+
+`sicken-webinterface` is a browser counterpart of `sicken-gui`. It is a plain
+worker on the same event bus, so both interfaces can run at the same time and
+share chats, memories and answers.
+
+```text
+browser ──HTTP/SSE──► sicken-webinterface ──Redis Pub/Sub──► sicken-events_redis
+```
+
+| Endpoint | Description |
+|----------|-------------|
+| `http://10.0.3.10:8088/` | The interface |
+| `/api/health` | Worker, Redis, events, store status |
+| `/api/chats` | Historic chats |
+| `/api/chats/<chat_uuid>/messages` | Chat history |
+| `/api/messages` | Send a message (`message_entered` on the event bus) |
+| `/api/logs` | Buffered log entries |
+| `/api/stream` | Server-Sent Events stream with answers, logs and notices |
+
+Configuration lives in `configs/sicken-webinterface.yaml` (`host`, `port`,
+`title`, `user.username`, `max_message_length`). The listen address is set to
+`10.0.3.10`; use `127.0.0.1` for loopback only, or `0.0.0.0` to expose it on
+every interface (put a reverse proxy in front, e.g. nginx, if you do that).
+
+If Redis is unreachable the interface starts in a degraded mode and reports the
+problem in the status pill; if MongoDB is unreachable the chats are kept in an
+in-memory store for the lifetime of the process.
+
+Files: `workers/sicken-webinterface/` (`__main__.py`, `webui.py`,
+`webui_store.py`, `templates/`, `static/`) and its `README.md`.
+
+---
+
 ## VM Agent
 
 The VM agent (`sicken-agent`) runs on a **target machine** — a VM, a lab box, a CTF target — and exposes tools that the LLM can call. It connects outbound to `sicken-agent_server` over Socket.IO.
@@ -766,6 +815,91 @@ These are executed by `sicken-agent` on the target machine:
 | `lookup_process` | Read the current terminal snapshot of a spawned process | POSIX only |
 | `send_process_characters` | Send keystrokes and escape sequences to a spawned process | POSIX only |
 
+### Process error reporting
+
+Process requests (`spawn_process`, `lookup_process`, `send_process_characters`) now always get an answer, even when the request cannot be fulfilled. The `terminal_snapshot` event (the same event a successful `lookup_process` uses) carries the error:
+
+| Field | Value on error |
+|-------|----------------|
+| `status` | `Error` |
+| `status_description` | Human readable reason |
+| `terminal_snapshot` | `null` |
+| `exit_code` | `null` |
+
+Sources of `status_description`:
+
+| Situation | Reported by | `status_description` |
+|-----------|-------------|----------------------|
+| No agent connected | `sicken-agent_server` | `No connection with the VM. No agents online.` |
+| `process_uuid` unknown to the server | `sicken-agent_server` | `The process with the given process_uuid is unknown to the agent_server. ...` |
+| `process_uuid` unknown to the agent | `sicken-agent` (`terminal_snapshot_response`) | `The agent has no process with the given process_uuid. ...` |
+| Agent failed to spawn the process | `sicken-agent` (`terminal_snapshot_response`) | `Failed to spawn the process on the agent: ...` |
+| Agent failed to write characters to the PTY | `sicken-agent` (`terminal_snapshot_response`) | `Failed to send characters to the process: ...` |
+| `process_uuid` unknown to the LLM worker | LLM worker (`lookup_process`, `send_process_characters`; no request is sent) | `The process with the given process_uuid is unknown. ...` |
+
+The LLM workers keep `status`, `status_description` and `exit_code` on the process entry, so `lookup_process` returns them to the model and the GUI shows a `Process lookup failed. {status_description}` message. Because `spawn_process` returns the `process_uuid` immediately, the error becomes visible to the model on the first `lookup_process` (the worker no longer blocks forever). `send_process_characters` against an unknown process reports `Sending characters to the process failed. {status_description}` instead of pretending the characters were sent. Any other exception raised inside a tool is caught in the response loop and returned to the model as `{"status": "Error", "status_description": "Execution of the <tool> tool failed: ..."}` so a bad tool call can no longer kill the answer.
+
+### Worker availability checks
+
+A tool that has to wait for another worker (`sicken-web_worker`, `sicken-agent_server`) checks whether that worker is online **before** publishing the request, so a missing worker returns an error to the model instead of leaving the response loop spinning forever.
+
+The check goes through `sicken.events_redis.events` and Redis `PUBSUB NUMSUB`:
+
+| method | checks |
+|--------|--------|
+| `destination_consumers(destination)` | how many workers are subscribed to the destination channel (e.g. `sicken-search_requests_<session>`) |
+| `event_bus_consumers()` | how many workers are subscribed to the raw `sicken-events_<session>` channel (the `sicken-events_redis` router) |
+
+When nobody is listening, the LLM workers answer the model with `status: "Error"` and a description like:
+
+```text
+The sicken-web_worker is not online. The search_web tool cannot be executed.
+The sicken-agent_server is not online. The execute_command tool cannot be executed.
+The sicken-events_redis worker is not online, so the events cannot be delivered. The search_web tool cannot be executed.
+```
+
+The GUI receives a matching `command_feedback` message (`Web search failed. ...`, `Webpage scraping failed. ...`, `Spawning the process failed. ...`).
+
+### Chat isolation of the feedback messages
+
+Several chats can be running at the same time in one session (the GUI and the web interface share the session bus), so every `command_feedback` message carries the `chat_uuid` of the chat it belongs to:
+
+| Who | What it does |
+|-----|--------------|
+| LLM workers (`_command_feedback`) | put `chat_uuid` of the answered chat into the `command_feedback` event; the subagent feedback (spawn, tool calls, report) uses the chat the subagent was spawned from |
+| `configs/events.yaml` | `sicken-gui_commands_feedback` mapping of both LLM workers maps `chat_uuid` |
+| `sicken-gui` (`_is_current_chat`) | drops answers and system feedback whose `chat_uuid` is not the chat currently shown in the GUI |
+| `sicken-webinterface` (`_on_command_feedback`) | passes `chat_uuid` to the browser (`system` event) |
+| `app.js` (`handleStreamEvent`) | drops `system` and `response` events of other chats |
+
+Events without a `chat_uuid` (`agent_connected_feedback`, or a feedback coming from an older worker) are broadcast and are still shown in every chat.
+
+Covered tools and the worker they need:
+
+| tool | worker | destination |
+|------|--------|-------------|
+| `search_web` | `sicken-web_worker` | `sicken-search_requests` |
+| `scrape_webpage` | `sicken-web_worker` | `sicken-scrape_requests` |
+| `execute_command` | `sicken-agent_server` | `sicken-agent_command_execution_requests` |
+| `spawn_process` | `sicken-agent_server` | `sicken-agent_spawn_proceses_requests` |
+| `lookup_process` | `sicken-agent_server` | `sicken-agent_terminal_snapshot_requests` |
+| `send_process_characters` | `sicken-agent_server` | `sicken-agent_terminal_characters_requests` |
+
+Wait loops also have a timeout safety net for the "worker is subscribed but does not answer" case (a worker subscribed but hung, or the `sicken-events_redis` router offline):
+
+| constant | default | used by |
+|----------|---------|---------|
+| `SEARCH_RESPONSE_TIMEOUT` | 120 s | `_search` |
+| `SCRAPE_RESPONSE_TIMEOUT` | 300 s | `_scrape` |
+| `LOOKUP_PROCESS_RESPONSE_TIMEOUT` | 60 s | `_lookup_process` |
+| `COMMAND_RESPONSE_TIMEOUT_SLACK` | 60 s | `_execute_command` (added to the command's own timeout) |
+
+After the deadline the pending request is dropped and the tool returns `status: "Error"` with `The sicken-web_worker did not respond within 120 seconds.` (and equivalents).
+
+`sicken-web_worker` reports failed searches and scrapes through the feedback events (`search_status` / `scrape_status` = `Failed`) instead of re-raising, so a Firecrawl failure no longer kills its events listener loop. `search_status` is part of the `search_feedback` mapping in `configs/events.yaml`.
+
+The web interface (`POST /api/send_message`) returns HTTP 503 when the event router or the LLM worker is offline, instead of accepting a message nobody will answer.
+
 ### LLM-side tools
 
 These tools are handled by the LLM worker or the web worker and do **not** require a VM agent:
@@ -775,6 +909,39 @@ These tools are handled by the LLM worker or the web worker and do **not** requi
 | `sleep` | Wait between steps inside the LLM worker |
 | `search_web` | Firecrawl web search through `sicken-web_worker` |
 | `scrape_webpage` | Firecrawl page-to-Markdown scrape through `sicken-web_worker` |
+| `spawn_subagent` | Spawn a subagent (a nested Sicken.ai model instance) to work on a self-contained task |
+| `lookup_subagent` | Read the status, the progress and the result of a spawned subagent |
+
+### Subagents
+
+Both LLM workers (`sicken-deepseek_llm_commands` and `sicken-llamacpp_llm_commands`) can spawn **subagents**. A subagent is a second Sicken.ai instance running inside the same LLM worker: it has its own context window, its own copy of the tools and a single task given by the main model. It does not see the main conversation, so the task has to be self-contained.
+
+| Tool | Parameters | Description |
+|------|------------|-------------|
+| `spawn_subagent` | `task` (string), `report_results` (bool), `max_iterations` (int, optional, default 25) | Starts a subagent on `task` |
+| `lookup_subagent` | `subagent_uuid` (string) | Returns `status`, `status_description`, `iterations`, `max_iterations`, `progress` and `result` of a subagent |
+
+`report_results` decides whether the subagent reports the results to the main model:
+
+| `report_results` | Behaviour |
+|------------------|-----------|
+| `true` | The tool **blocks** until the subagent finishes (up to `SUBAGENT_RESULT_TIMEOUT`, 3600 s) and returns its report as the tool result, so the main model gets it in the same turn. |
+| `false` | The subagent works in the **background** and the tool returns immediately with `status: "Running"` and the `subagent_uuid`. The main model picks the result up later with `lookup_subagent`. |
+
+The subagent runs the same LLM/response loop as the main model: it calls the LLM with the tools `execute_command`, `spawn_process`, `lookup_process`, `send_process_characters`, `sleep`, `search_web` and `scrape_webpage` (its own tools are removed, so a subagent cannot spawn subagents), executes the tool calls through the same `_exec_function` path and keeps the results in its own prompt. When the model answers with plain text instead of a tool call, that answer is the subagent's report.
+
+Details:
+
+| Item | Value |
+|------|-------|
+| Subagent system prompt | `SUBAGENT_SYSTEM_MESSAGE` in the worker's `constants.py` |
+| Iteration limit | `SUBAGENT_MAX_ITERATIONS` (25) or the `max_iterations` argument; when hit the subagent ends with `status: "Error"` |
+| Blocking wait limit | `SUBAGENT_RESULT_TIMEOUT` (3600 s); after that the tool returns an error and the subagent keeps running in the background |
+| Progress entries kept | `SUBAGENT_PROGRESS_LIMIT` (25) - the last tool calls with their iteration number and status |
+| `status` values | `Running`, `Success`, `Error` |
+| GUI feedback | `command_feedback` events: spawn, every subagent tool call, the report (first 2000 characters) or the failure |
+
+Subagent state lives in memory of the LLM worker (`_subagents`, `_subagent_events`, guarded by `_subagents_lock`), so a restarted worker forgets its subagents - `lookup_subagent` then answers `The subagent with the given subagent_uuid is unknown. ...`.
 
 The agent supports escape sequences such as `\x03` (Ctrl+C), `\x0A` (newline), and `\x1b` (Escape). Each agent run creates a working directory at:
 
@@ -806,7 +973,7 @@ The agent supports escape sequences such as `\x03` (Ctrl+C), `\x0A` (newline), a
      rows: 70
    ```
 
-4. **Enable `sicken-agent_server`** on the Sicken host and make sure its `host`/`port` match the agent config. By default the server is disabled.
+4. **Enable `sicken-agent_server`** on the Sicken.ai host and make sure its `host`/`port` match the agent config. By default the server is disabled.
 5. **Start the agent:**
 
    ```bash
@@ -835,7 +1002,7 @@ The agent supports escape sequences such as `\x03` (Ctrl+C), `\x0A` (newline), a
 
 ## Multiple instances
 
-v3 replaces RabbitMQ queues with Redis Pub/Sub, so one machine can host several independent Sicken instances.
+v3 replaces RabbitMQ queues with Redis Pub/Sub, so one machine can host several independent Sicken.ai instances.
 
 - `sicken-concurrent` generates a `SICKEN_SESSION_UUID` per run and injects it into every worker.
 - Event destinations and log channels are suffixed with that UUID (`sicken-events_<uuid>`, `logs_<uuid>`), so instances do not see each other's messages.
@@ -882,7 +1049,7 @@ sudo bash install/install_debian_12.sh
 # Compare configs with the new examples if keys were added or renamed
 ```
 
-Restart Sicken after updating. If a release changes `configs/events.yaml` or worker names, merge those changes manually — `git pull` will not overwrite your local config edits cleanly.
+Restart Sicken.ai after updating. If a release changes `configs/events.yaml` or worker names, merge those changes manually — `git pull` will not overwrite your local config edits cleanly.
 
 ### Reset conversations and memory
 
@@ -897,7 +1064,7 @@ mongosh sicken --eval 'db.profiles.drop(); db.memories.drop()'
 mongosh sicken --eval 'db.logs.drop(); db.events_metrics.drop()'
 ```
 
-Stop Sicken before dropping collections.
+Stop Sicken.ai before dropping collections.
 
 ---
 
@@ -905,11 +1072,11 @@ Stop Sicken before dropping collections.
 
 | Symptom | Likely cause | Fix |
 |---------|--------------|-----|
-| `ModuleNotFoundError: No module named 'wx'` | Dependencies installed for a different Python interpreter | Run `python3 -m pip install ...` with the interpreter that launches Sicken, or re-run the installer |
+| `ModuleNotFoundError: No module named 'wx'` | Dependencies installed for a different Python interpreter | Run `python3 -m pip install ...` with the interpreter that launches Sicken.ai, or re-run the installer |
 | wxPython build fails or the VM freezes | Not enough RAM/CPU | Allocate at least 8 GB RAM and 2+ CPUs; retry |
 | `redis.exceptions.ConnectionError` | Redis/Memurai is not running | Linux: `sudo systemctl start redis-server`; macOS: `brew services start redis`; Windows: start the Memurai service |
 | `pymongo.errors.ServerSelectionTimeoutError` | MongoDB is not running or the host/port is wrong | Start MongoDB and check the `mongo:` block in **every** config |
-| GUI opens but Sicken never replies | No LLM worker enabled, bad API key, or a broken model name | Enable exactly one `*_llm_commands` worker; check the **Logs** tab and `logs/sicken-concurrent.log` |
+| GUI opens but Sicken.ai never replies | No LLM worker enabled, bad API key, or a broken model name | Enable exactly one `*_llm_commands` worker; check the **Logs** tab and `logs/sicken-concurrent.log` |
 | `No agents online` | `sicken-agent_server` is disabled or the agent cannot reach it | Set `enable: true`, check `server_addr`/`server_port`, and open the firewall |
 | Agent connects but `execute_command` hangs | Long-running command or timeout too low | Increase `timeout`, or use `spawn_process` for interactive/long jobs |
 | Screenshot is black or partial | WebKit compositing or the window is covered | Keep the window visible; `WEBKIT_DISABLE_COMPOSITING_MODE=1` is set automatically on Linux |
@@ -930,7 +1097,7 @@ Stop Sicken before dropping collections.
 
 ## Security and privacy
 
-Sicken is a powerful local agent. Treat it accordingly.
+Sicken.ai is a powerful local agent. Treat it accordingly.
 
 - **Command execution:** the VM agent can run arbitrary commands as its OS user. Isolate it in a disposable VM or lab network.
 - **Agent server exposure:** the current agent protocol has no per-agent token authentication. Do not expose port `9999` to the internet.
@@ -944,7 +1111,7 @@ Sicken is a powerful local agent. Treat it accordingly.
 
 ## FAQ
 
-**Does Sicken work fully offline?**
+**Does Sicken.ai work fully offline?**
 Only partly. `llama.cpp` provides local inference, but `sicken-classification` uses DeepSeek and `sicken-web_worker` uses Firecrawl. Disable both for a fully local setup, and expect no memory classification or web tools.
 
 **Can I use OpenAI, Anthropic, or another provider?**
@@ -962,10 +1129,10 @@ Set `sicken.model` in the active LLM worker config. For `llama.cpp`, the name mu
 **How do I change the temperature?**
 Set `sicken.temperature` in the active LLM worker config. Classification always uses temperature `0`.
 
-**How do I stop Sicken from remembering things?**
+**How do I stop Sicken.ai from remembering things?**
 Disable the `sicken-classification` worker, or set `include_memories: false` in the active LLM config. Existing memories stay in MongoDB until you delete them.
 
-**Can I run Sicken on a headless server?**
+**Can I run Sicken.ai on a headless server?**
 The GUI worker needs a display. You can run the non-GUI workers headless, but the normal end-user experience is a desktop session. Use X11 forwarding, VNC, or a virtual display if necessary.
 
 ---
@@ -993,6 +1160,7 @@ The GUI worker needs a display. You can run the non-GUI workers headless, but th
 │   ├── sicken-llamacpp_llm_commands.yaml
 │   ├── sicken-classification.yaml
 │   ├── sicken-web_worker.yaml
+│   ├── sicken-webinterface.yaml
 │   └── sicken-log_worker.yaml
 ├── sicken_concurrent/          # Process manager (supervisor)
 │   ├── __init__.py             # SickenConcurrent class
@@ -1008,6 +1176,7 @@ The GUI worker needs a display. You can run the non-GUI workers headless, but th
 │   ├── sicken-deepseek_llm_commands/
 │   ├── sicken-llamacpp_llm_commands/
 │   ├── sicken-gui/
+│   ├── sicken-webinterface/  # Flask backend + browser frontend
 │   ├── sicken-classification/
 │   ├── sicken-agent_server/
 │   ├── sicken-web_worker/
@@ -1015,7 +1184,7 @@ The GUI worker needs a display. You can run the non-GUI workers headless, but th
 ├── modules/                    # Shared Python modules
 │   ├── sicken/
 │   │   ├── DB/                 # Chats, profiles, memories, knowledge, classifications
-│   │   ├── GUI/                # GUI frame and pages
+│   │   ├── GUI/                # GUI frame, pages and icon.py (window icon)
 │   │   ├── config/             # Config helpers
 │   │   ├── events_redis/       # Redis Pub/Sub event bus
 │   │   ├── knowledge/          # Knowledge base
@@ -1086,7 +1255,7 @@ The GUI worker needs a display. You can run the non-GUI workers headless, but th
 | 🥈 **Silver** | April 27, 2026 | **1st** on TryHackMe |
 | 🥇 **Golden** | May 4, 2026 | **1st** on TryHackMe |
 
-Sicken competed and won **three consecutive TryHackMe leagues**.
+Sicken.ai competed and won **three consecutive TryHackMe leagues**.
 
 ---
 
@@ -1117,7 +1286,7 @@ Sicken competed and won **three consecutive TryHackMe leagues**.
 
 ## Support
 
-If you like Sicken, consider buying me a coffee!
+If you like Sicken.ai, consider buying me a coffee!
 
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/X8X71FY43J)
 
@@ -1129,4 +1298,4 @@ This project is proprietary software. All rights reserved.
 
 ---
 
-<p align="center"><i>"I'm not just an AI — I'm <b>Sicken</b>. 💀⚡"</i></p>
+<p align="center"><i>"I'm not just an AI — I'm <b>Sicken.ai</b>. 💀⚡"</i></p>

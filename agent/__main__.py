@@ -1,18 +1,19 @@
 from adisconfig import adisconfig
 from adislog import adislog
 
-from threading import Thread, Event, Lock
-from time import sleep
-from subprocess import Popen, PIPE, TimeoutExpired
-from os import getpid, kill, read, write, close, mkdir, chdir
-from signal import SIGTERM
-from select import select
+from argparse import ArgumentParser
+from os import environ, read, write, close, makedirs, chdir
+from os.path import abspath, dirname, isfile, join
 from platform import system
-from time import sleep
+from select import select
+from signal import SIGTERM, SIGINT, signal
+from subprocess import Popen, PIPE, TimeoutExpired
+from sys import stdout, stderr
+from threading import Thread, Event, Lock
+from time import sleep, monotonic
 from uuid import uuid4
 
 import socketio
-import socket
 import pyte
 import psutil
 
@@ -21,6 +22,9 @@ if system()=='Linux' or system()=='Darwin':
 	import fcntl, termios
 	from os import setsid
 
+AGENT_DIRECTORY=dirname(abspath(__file__))
+DEFAULT_CONFIG_PATH=join(AGENT_DIRECTORY,'config.yaml')
+
 SOCKETIO_URL='ws://{server_addr}:{server_port}/socket.io/'
 
 REPLACE_MAP={
@@ -28,94 +32,232 @@ REPLACE_MAP={
 	"\\r": '\r',
 	"\\t": "\t",
 	"\\x01": chr(0x01),
-    "\\x02": chr(0x02),
-    "\\x03": chr(0x03),
-    "\\x04": chr(0x04),
-    "\\x05": chr(0x05),
-    "\\x06": chr(0x06),
-    "\\x07": chr(0x07),
-    "\\x08": chr(0x08),
-    "\\x09": chr(0x09),
-    "\\x0A": chr(0x0A),
-    "\\x0a": chr(0x0A),
-    "\\x0B": chr(0x0B),
-    "\\x0b": chr(0x0B),
-    "\\x0C": chr(0x0C),
-    "\\x0c": chr(0x0C),
-    "\\x0D": chr(0x0D),
-    "\\x0d": chr(0x0D),
-    "\\x0E": chr(0x0E),
-    "\\x0e": chr(0x0E),
-    "\\x0F": chr(0x0F),
-    "\\x0f": chr(0x0F),
-    "\\x10": chr(0x10),
-    "\\x11": chr(0x11),
-    "\\x12": chr(0x12),
-    "\\x13": chr(0x13),
-    "\\x14": chr(0x14),
-    "\\x15": chr(0x15),
-    "\\x16": chr(0x16),
-    "\\x17": chr(0x17),
-    "\\x18": chr(0x18),
-    "\\x19": chr(0x19),
-    "\\x1A": chr(0x1A),
-    "\\x1a": chr(0x1A),
+	"\\x02": chr(0x02),
+	"\\x03": chr(0x03),
+	"\\x04": chr(0x04),
+	"\\x05": chr(0x05),
+	"\\x06": chr(0x06),
+	"\\x07": chr(0x07),
+	"\\x08": chr(0x08),
+	"\\x09": chr(0x09),
+	"\\x0A": chr(0x0A),
+	"\\x0a": chr(0x0A),
+	"\\x0B": chr(0x0B),
+	"\\x0b": chr(0x0B),
+	"\\x0C": chr(0x0C),
+	"\\x0c": chr(0x0C),
+	"\\x0D": chr(0x0D),
+	"\\x0d": chr(0x0D),
+	"\\x0E": chr(0x0E),
+	"\\x0e": chr(0x0E),
+	"\\x0F": chr(0x0F),
+	"\\x0f": chr(0x0f),
+	"\\x10": chr(0x10),
+	"\\x11": chr(0x11),
+	"\\x12": chr(0x12),
+	"\\x13": chr(0x13),
+	"\\x14": chr(0x14),
+	"\\x15": chr(0x15),
+	"\\x16": chr(0x16),
+	"\\x17": chr(0x17),
+	"\\x18": chr(0x18),
+	"\\x19": chr(0x19),
+	"\\x1A": chr(0x1A),
+	"\\x1a": chr(0x1A),
+	"\\x00": chr(0x00),
+	"\\x1b": chr(0x1B),
+	"\\x1B": chr(0x1B),
+	"\\x1c": chr(0x1C),
+	"\\x1C": chr(0x1C),
+	"\\x1d": chr(0x1D),
+	"\\x1D": chr(0x1D),
+	"\\x1e": chr(0x1E),
+	"\\x1E": chr(0x1E),
+	"\\x1f": chr(0x1F),
+	"\\x1F": chr(0x1F),
+	"\\x7f": chr(0x7F),
+	"\\x7F": chr(0x7F),
+	"\\e": chr(0x1B),
+	"\\E": chr(0x1B),
 }
 
-class sicken_agent:
-	def __init__(self, ):
-		self._active=True
 
-		self._config=adisconfig('config.yaml')
+class shutdown_requested(Exception):
+	"""Raised from the signal handler to break the main loop cleanly."""
+
+	pass
+
+
+class sicken_agent:
+	PROCESS_UNKNOWN_DESCRIPTION="The agent has no process with the given process_uuid. It was probably never spawned or the agent has been restarted since it was spawned."
+
+	DEFAULT_RECONNECT=True
+	DEFAULT_RECONNECT_ATTEMPTS=0
+	DEFAULT_RECONNECT_DELAY=1
+	DEFAULT_RECONNECT_DELAY_MAX=10
+	DEFAULT_PING_INTERVAL=1
+	DEFAULT_TERMINAL_COLS=120
+	DEFAULT_TERMINAL_ROWS=70
+	DEFAULT_HOME='/home/sicken'
+	DEFAULT_PATH='/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
+
+	SHUTDOWN_PROCESS_GRACE_TIME=5
+
+	def __init__(self, config_path=None):
+		self._active=True
+		self._exit_code=0
+		self._shutdown_event=Event()
+
+		self._config_path=config_path if config_path else DEFAULT_CONFIG_PATH
+		self._config=adisconfig(self._config_path)
+
 		self._log=adislog(
 			project_name='sicken-agent',
-			backends=['terminal_colorful'],
-			debug=False
+			backends=self._log_backends(),
+			log_file=self._cfg('log','file'),
+			debug=bool(self._cfg('log','debug',False))
 			)
 
-		self._log.info('Initialising sicken-agent')
+		self._log.info(f'Initialising sicken-agent (configuration: {self._config_path})')
 
-		self._socketio=socketio.Client(logger=False, engineio_logger=False)
-		self._socketio.on('command_request', namespace="/", handler=self._execute_command)
-		self._socketio.on('spawn_process_request', namespace="/", handler=self.spawn_process)
-		self._socketio.on('terminal_snapshot_request', namespace="/", handler=self.process_terminal_snapshot_request)
-		self._socketio.on('terminal_characters_request', namespace="/", handler=self.terminal_characters)
-
+		self._socketio=None
 
 		self._processes={}
 		self._processes_lock=Lock()
 
+		self._reconnect=bool(self._cfg('sicken_agent','reconnect',self.DEFAULT_RECONNECT))
+		self._reconnect_delay=float(self._cfg('sicken_agent','reconnect_delay',self.DEFAULT_RECONNECT_DELAY))
+		self._reconnect_delay_max=float(self._cfg('sicken_agent','reconnect_delay_max',self.DEFAULT_RECONNECT_DELAY_MAX))
+		self._ping_interval=float(self._cfg('sicken_agent','ping_interval',self.DEFAULT_PING_INTERVAL))
+
+		if self._reconnect_delay<0:
+			self._reconnect_delay=0
+		if self._reconnect_delay_max<self._reconnect_delay:
+			self._reconnect_delay_max=self._reconnect_delay
+
 		self._session_uuid=str(uuid4())
-		mkdir(f'/tmp/sicken_{self._session_uuid}')
-		chdir(f'/tmp/sicken_{self._session_uuid}')
+		self._session_directory=f'/tmp/sicken_{self._session_uuid}'
+		makedirs(self._session_directory, exist_ok=True)
+		chdir(self._session_directory)
 
 		self._log.success('Agent sicken-agent initialised successfully')
 
-	def spawn_process(self, data):
-		self._log.info(f'Spawning new process. process_uuid: {data["process_uuid"]}, command: {data["command"]}')
-		self._spawn_process(
-			process_uuid=data['process_uuid'],
-			cmd=data['command']
+
+	def _cfg(self, section, key, default=None):
+		try:
+			section_data=self._config[section]
+		except KeyError:
+			return default
+
+		if section_data is None:
+			return default
+
+		value=section_data.get(key, default)
+
+		return default if value is None else value
+
+
+	def _log_backends(self):
+		backends=['terminal_colorful']
+
+		if self._cfg('log','file'):
+			backends.append('file_plain')
+
+		return backends
+
+
+	@property
+	def server_url(self):
+		return SOCKETIO_URL.format(
+			server_addr=self._cfg('sicken_agent','server_addr','127.0.0.1'),
+			server_port=self._cfg('sicken_agent','server_port',9999)
 			)
 
+
+	def _make_client(self):
+		client=socketio.Client(
+			logger=False,
+			engineio_logger=False,
+			handle_sigint=False,
+			reconnection=self._reconnect,
+			reconnection_attempts=int(self._cfg('sicken_agent','reconnect_attempts',self.DEFAULT_RECONNECT_ATTEMPTS)),
+			reconnection_delay=self._reconnect_delay,
+			reconnection_delay_max=self._reconnect_delay_max
+			)
+
+		client.on('connect', handler=self._on_connect, namespace="/")
+		client.on('disconnect', handler=self._on_disconnect, namespace="/")
+		client.on('command_request', namespace="/", handler=self._execute_command)
+		client.on('spawn_process_request', namespace="/", handler=self.spawn_process)
+		client.on('terminal_snapshot_request', namespace="/", handler=self.process_terminal_snapshot_request)
+		client.on('terminal_characters_request', namespace="/", handler=self.terminal_characters)
+
+		return client
+
+
+	def _on_connect(self):
+		self._log.success(f'Connected to the agent server at:{self.server_url}')
+		self._register_agent()
+
+
+	def _on_disconnect(self, reason=None):
+		if not self._active:
+			self._log.info('Disconnected from the agent server')
+			return
+
+		if self._reconnect:
+			self._log.warning(f'Connection with the agent server is gone ({reason}). Reconnecting...')
+		else:
+			self._log.warning(f'Connection with the agent server is gone ({reason}). Reconnection is disabled.')
+
+
+	def _register_agent(self):
+		try:
+			self._socketio.emit('agent_connect', namespace="/")
+			self._log.info('Registered with the agent server (agent_connect sent)')
+		except Exception as exception:
+			self._log.warning(f'Failed to register with the agent server: {exception}')
+
+
+	def spawn_process(self, data):
+		process_uuid=data['process_uuid']
+		command=data['command']
+
+		self._log.info(f'Spawning new process. process_uuid: {process_uuid}, command: {command}')
+		try:
+			self._spawn_process(
+				process_uuid=process_uuid,
+				cmd=command
+				)
+		except Exception as exception:
+			self._log.exception(f'Failed to spawn the process. process_uuid: {process_uuid}, command: {command}')
+			self._send_process_error(
+				process_uuid=process_uuid,
+				command=command,
+				status_description=f"Failed to spawn the process on the agent: {exception}"
+				)
+
 	def _spawn_process(self,process_uuid, cmd):
+		cols=int(self._cfg('terminal','cols',self.DEFAULT_TERMINAL_COLS))
+		rows=int(self._cfg('terminal','rows',self.DEFAULT_TERMINAL_ROWS))
+
 		master_fd, slave_fd = pty.openpty()
 
 		def preexec():
 			setsid()  # new session
 			fcntl.ioctl(slave_fd, termios.TIOCSCTTY, 0)
 
-		terminal=pyte.Screen(self._config.terminal.cols, self._config.terminal.rows)
+		terminal=pyte.Screen(cols, rows)
 		stream=pyte.Stream(terminal)
 
 		process=Popen(
 			[cmd],
 			env={
 				"TERM": "vt100",
-				"COLUMNS": str(self._config.terminal.cols),
-				"LINES": str(self._config.terminal.rows),
-				"HOME": "/home/sicken",
-				"PATH": "/bin:/usr/bin:/usr/local/bin"
+				"COLUMNS": str(cols),
+				"LINES": str(rows),
+				"HOME": self._cfg('terminal','home',environ.get('HOME',self.DEFAULT_HOME)),
+				"PATH": self._cfg('terminal','path',self.DEFAULT_PATH)
 			},
 			shell=True,
 			stdin=slave_fd,
@@ -167,40 +309,81 @@ class sicken_agent:
 								process['exit_code']=process['process'].returncode
 
 			sleep(0.01)
-	
+
 	def terminal_characters(self, data):
 		process_uuid=data['process_uuid']
 		characters_string=data['characters_string']
+
+		with self._processes_lock:
+			process=self._processes.get(process_uuid)
+
+		if process is None:
+			self._log.warning(f'Got a terminal characters request for an unknown process. process_uuid: {process_uuid}')
+			self._send_process_error(
+				process_uuid=process_uuid,
+				command=None,
+				status_description=self.PROCESS_UNKNOWN_DESCRIPTION
+				)
+			return
 
 		self._send_string(process_uuid, characters_string)
 
 
 	def _send_string(self, process_uuid, characters_string):
-		if process_uuid in self._processes:
-			process=self._processes[process_uuid]
-			for x in REPLACE_MAP:
-				characters_string=characters_string.replace(x,REPLACE_MAP[x])
+		with self._processes_lock:
+			process=self._processes.get(process_uuid)
 
-			characters_string=characters_string.encode('utf-8')
+		if process is None:
+			self._log.warning(f'Cannot send characters to an unknown process. process_uuid: {process_uuid}')
+			self._send_process_error(
+				process_uuid=process_uuid,
+				command=None,
+				status_description=self.PROCESS_UNKNOWN_DESCRIPTION
+				)
+			return
+
+		for x in REPLACE_MAP:
+			characters_string=characters_string.replace(x,REPLACE_MAP[x])
+
+		characters_string=characters_string.encode('utf-8')
+		try:
 			with process['terminal_lock']:
 				write(process['pty_master_fd'], characters_string)
+		except OSError as exception:
+			self._log.warning(f'Failed to send characters to the process. process_uuid: {process_uuid}')
+			self._send_process_error(
+				process_uuid=process_uuid,
+				command=process['command'],
+				status_description=f"Failed to send characters to the process: {exception}"
+				)
 
 
 	def process_terminal_snapshot_request(self, data):
-		process=self._processes[data['process_uuid']]
-		snapshot=self._screen_snapshot(data['process_uuid'])
+		process_uuid=data['process_uuid']
+
+		with self._processes_lock:
+			process=self._processes.get(process_uuid)
+
+		if process is None:
+			self._log.warning(f'Got a terminal snapshot request for an unknown process. process_uuid: {process_uuid}')
+			self._send_process_error(
+				process_uuid=process_uuid,
+				command=None,
+				status_description=self.PROCESS_UNKNOWN_DESCRIPTION
+				)
+			return
+
+		snapshot=self._screen_snapshot(process_uuid)
 
 		self._log.info(f'Sicken requested a snapshot of the terminal. process_uuid: {process["process_uuid"]}')
-		self._socketio.emit(
-			'terminal_snapshot_response',
-			{
-				"process_uuid": process['process_uuid'],
-				"command": process['command'],
-				"terminal_snapshot": snapshot,
-				"status": process['status'],
-				"exit_code": process['exit_code']
-			},
-			namespace="/")
+		self._send_process_response(
+			process_uuid=process['process_uuid'],
+			command=process['command'],
+			terminal_snapshot=snapshot,
+			status=process['status'],
+			status_description=None,
+			exit_code=process['exit_code']
+			)
 
 	def _screen_snapshot(self, process_uuid):
 		process=self._processes[process_uuid]
@@ -208,28 +391,65 @@ class sicken_agent:
 		with process['terminal_lock']:
 			return process['terminal'].display
 
-	def connect(self):
-		self._log.info(f'Connecting to the agent server at:{SOCKETIO_URL.format(server_addr=self._config.sicken_agent.server_addr,server_port=self._config.sicken_agent.server_port)}')
-		self._socketio.connect(
-			SOCKETIO_URL.format(
-				server_addr=self._config.sicken_agent.server_addr,
-				server_port=self._config.sicken_agent.server_port), 
-			wait_timeout=60, 
-			retry=True
+	def _send_process_response(self, process_uuid, command, terminal_snapshot, status, status_description, exit_code):
+		self._emit(
+			'terminal_snapshot_response',
+			{
+				"process_uuid": process_uuid,
+				"command": command,
+				"terminal_snapshot": terminal_snapshot,
+				"status": status,
+				"status_description": status_description,
+				"exit_code": exit_code
+			})
+
+	def _send_process_error(self, process_uuid, command, status_description):
+		self._log.warning(f'Reporting a process error. process_uuid: {process_uuid}, status_description: {status_description}')
+		self._send_process_response(
+			process_uuid=process_uuid,
+			command=command,
+			terminal_snapshot=None,
+			status="Error",
+			status_description=status_description,
+			exit_code=None
 			)
-		self._socketio.emit('agent_connect')
-		self._log.success('Connected to the server')
+
+	def _emit(self, event, data=None):
+		socketio_client=self._socketio
+
+		if socketio_client is None or not socketio_client.connected:
+			self._log.warning(f'Cannot send the {event} event - the agent is not connected with the agent server')
+			return False
+
+		try:
+			socketio_client.emit(event, data, namespace="/")
+			return True
+		except Exception as exception:
+			self._log.warning(f'Failed to send the {event} event to the agent server: {exception}')
+			return False
+
+
+	def connect(self):
+		self._log.info(f'Connecting to the agent server at:{self.server_url}')
+		self._socketio.connect(
+			self.server_url,
+			wait_timeout=60,
+			retry=False
+			)
+
 
 	def _ping(self):
-		e=Event()
 		while self._active:
-			self._log.debug('Pinging server')
-			try:
-				self._socketio.emit('agent_ping')
-			except:
-				self._log.info('Disconnected from server. Exitting...')
-				kill(getpid(), SIGTERM)
-			e.wait(timeout=1)
+			socketio_client=self._socketio
+
+			if socketio_client is not None and socketio_client.connected:
+				self._log.debug('Pinging server')
+				try:
+					socketio_client.emit('agent_ping', namespace="/")
+				except Exception as exception:
+					self._log.warning(f'Failed to ping the agent server: {exception}')
+
+			self._shutdown_event.wait(timeout=self._ping_interval)
 
 	def ping(self):
 		t=Thread(target=self._ping, args=())
@@ -241,11 +461,144 @@ class sicken_agent:
 		t.daemon=True
 		t.start()
 
+
+	def _install_signal_handlers(self):
+		for signal_number in (SIGTERM, SIGINT):
+			try:
+				signal(signal_number, self._handle_signal)
+			except (ValueError, OSError) as exception:
+				self._log.warning(f'Failed to install the handler for the signal {signal_number}: {exception}')
+
+	def _handle_signal(self, signal_number, frame):
+		self._active=False
+		self._shutdown_event.set()
+
+		raise shutdown_requested(f'Received the signal {signal_number}')
+
+
+	def _shutdown(self):
+		self._active=False
+		self._shutdown_event.set()
+
+		socketio_client=self._socketio
+		self._socketio=None
+
+		if socketio_client is not None:
+			try:
+				if socketio_client.connected:
+					self._log.info('Disconnecting from the agent server')
+					socketio_client.disconnect()
+			except Exception as exception:
+				self._log.debug(f'Ignoring the error while disconnecting: {exception}')
+
+		self._terminate_processes()
+
+		self._log.info('sicken-agent stopped')
+
+	def _terminate_processes(self):
+		with self._processes_lock:
+			processes=dict(self._processes)
+
+		if not processes:
+			return
+
+		for process_uuid in processes:
+			process=processes[process_uuid]
+
+			if process['process'].poll() is not None:
+				continue
+
+			self._log.info(f'Terminating a spawned process. process_uuid: {process_uuid}, command: {process["command"]}')
+			try:
+				process['process'].terminate()
+			except Exception as exception:
+				self._log.warning(f'Failed to terminate the process. process_uuid: {process_uuid}, exception: {exception}')
+
+		deadline=monotonic()+self.SHUTDOWN_PROCESS_GRACE_TIME
+		while monotonic()<deadline:
+			if all(processes[process_uuid]['process'].poll() is not None for process_uuid in processes):
+				break
+
+			sleep(0.1)
+
+		for process_uuid in processes:
+			process=processes[process_uuid]
+
+			if process['process'].poll() is None:
+				self._log.warning(f'Killing a spawned process. process_uuid: {process_uuid}, command: {process["command"]}')
+				try:
+					process['process'].kill()
+				except Exception:
+					pass
+
+			try:
+				close(process['pty_master_fd'])
+			except Exception:
+				pass
+
+
+	def _connection_loop(self):
+		delay=self._reconnect_delay
+
+		while self._active:
+			self._socketio=self._make_client()
+
+			try:
+				self.connect()
+			except shutdown_requested:
+				raise
+			except Exception as exception:
+				self._log.warning(f'Could not connect to the agent server at:{self.server_url}. Reason: {exception}')
+
+				if not self._reconnect:
+					self._log.warning('Reconnection is disabled. Exitting...')
+					self._exit_code=1
+					return
+
+				self._log.info(f'The next connection attempt will be made in {delay:.1f} seconds')
+				if self._shutdown_event.wait(timeout=delay):
+					return
+
+				delay=min(delay*2, self._reconnect_delay_max)
+				continue
+
+			delay=self._reconnect_delay
+
+			try:
+				self._socketio.wait()
+			except shutdown_requested:
+				raise
+			except Exception as exception:
+				self._log.warning(f'The connection with the agent server ended with an error: {exception}')
+
+			if not self._active:
+				return
+
+			if not self._reconnect:
+				self._log.warning('Disconnected from the agent server. Reconnection is disabled. Exitting...')
+				self._exit_code=1
+				return
+
+			self._log.info(f'Disconnected from the agent server. Reconnecting in {delay:.1f} seconds')
+			if self._shutdown_event.wait(timeout=delay):
+				return
+
+
 	def start(self):
+		self._install_signal_handlers()
 		self.terminal_updater_thread()
-		self.connect()
 		self.ping()
-		self._socketio.wait()
+
+		try:
+			self._connection_loop()
+		except shutdown_requested as exception:
+			self._log.info(f'{exception} - shutting down the agent')
+		except KeyboardInterrupt:
+			self._log.info('Interrupted - shutting down the agent')
+		finally:
+			self._shutdown()
+
+		return self._exit_code
 
 	def _execute_command(self, data):
 		command_uuid=data['command_uuid']
@@ -267,7 +620,7 @@ class sicken_agent:
 			else:
 				self._log.warning(f"A non-zero exit code: {exit_code}. exit_code: {exit_code}, stdout: {stdout}, stderr: {stderr}")
 
-			self._socketio.emit(
+			self._emit(
 				'command_response',
 				{
 					"command_uuid": command_uuid,
@@ -277,14 +630,13 @@ class sicken_agent:
 					"stderr": stderr.decode('utf-8', errors="ignore"),
 					"status": "Success",
 					"status_description": "Command successfully executed by the agent in the VM."
-				},
-			namespace="/")
+				})
 
 
 		except TimeoutExpired:
 			self._log.warning(f"Execution of command command_uuid:{command_uuid} cmd:{cmd} timeouted.")
 			
-			if self._config.sicken_agent.kill_on_timeout:
+			if self._cfg('sicken_agent','kill_on_timeout',False):
 				parent = psutil.Process(p.pid)
 				for child in parent.children(recursive=True): 
 					try:
@@ -306,7 +658,7 @@ class sicken_agent:
 				stderr=""
 				exit_code=""
 
-			self._socketio.emit(
+			self._emit(
 				'command_response',
 				{
 					"command_uuid": command_uuid,
@@ -316,9 +668,36 @@ class sicken_agent:
 					"stderr": stderr.decode('utf-8', errors="replace") if type(stderr) is not str else stderr,
 					"status": "Error",
 					"status_description": "Timeout: Execution of process took too long to finish execution."
-				},
-			namespace="/")
+				})
+
+
+def parse_arguments():
+	parser=ArgumentParser(
+		description='Sicken.ai VM agent (sicken-agent). Runs in the foreground and reconnects to the agent server automatically.'
+		)
+
+	parser.add_argument(
+		'--config',
+		default=DEFAULT_CONFIG_PATH,
+		help=f'Path to the agent configuration file (default: {DEFAULT_CONFIG_PATH})'
+		)
+
+	return parser.parse_args()
+
 
 if __name__=="__main__":
-	app=sicken_agent()
-	app.start()
+	for stream in (stdout, stderr):
+		try:
+			stream.reconfigure(line_buffering=True)
+		except Exception:
+			pass
+
+	arguments=parse_arguments()
+	config_path=abspath(arguments.config)
+
+	if not isfile(config_path):
+		print(f'The configuration file {config_path} does not exist. Exitting.')
+		exit(1)
+
+	app=sicken_agent(config_path=config_path)
+	exit(app.start())

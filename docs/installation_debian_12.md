@@ -1,4 +1,4 @@
-# Installing Sicken on Debian 12
+# Installing Sicken.ai on Debian 12
 
 > **This is a platform-specific supplement.** For the full end-user guide — configuration, GUI usage, agent setup, troubleshooting — see the repository [`README.md`](../readme.md).
 
@@ -65,13 +65,13 @@
    python3 /opt/sicken_reloaded/tools/load_memories.py   # older checkouts: load_classifications.py
    ```
 
-6. **Start Sicken from your desktop session:**
+6. **Start Sicken.ai from your desktop session:**
 
    ```bash
    python3 /opt/sicken_reloaded
    ```
 
-   Do not run Sicken as root unless you have a specific reason. The GUI needs access to your X11/Wayland session.
+   Do not run Sicken.ai as root unless you have a specific reason. The GUI needs access to your X11/Wayland session.
 
 ## Verify
 
@@ -81,13 +81,13 @@ mongosh --quiet --eval 'db.runCommand({ ping: 1 })'
 python3 -c "import wx, redis, pymongo, openai, socketio, yaml; print('OK')"
 ```
 
-All three commands should succeed before you start Sicken.
+All three commands should succeed before you start Sicken.ai.
 
 ## Common problems
 
 | Problem | Fix |
 |---------|-----|
-| `No module named 'wx'` | The installer used a different interpreter. Re-run it or install wxPython with the interpreter that launches Sicken. |
+| `No module named 'wx'` | The installer used a different interpreter. Re-run it or install wxPython with the interpreter that launches Sicken.ai. |
 | wxPython build runs out of memory | Add RAM/swap and retry. 8 GB is the practical minimum. |
 | MongoDB connection error | `sudo systemctl status mongod` and check the `mongo:` block in every config. |
 | Redis connection error | `sudo systemctl status redis-server` and check `configs/redis.yaml`. |

@@ -187,3 +187,17 @@ sicken-log_worker:
       app_specific: app_specific
       exception_data: exception_data
       log_item_uuid: log_item_uuid
+
+sicken-webinterface:
+  message_entered:
+    sicken-response_requests:
+      chat_uuid: chat_uuid
+      message_author: message_author
+      message_source: message_source
+      message: message
+
+    sicken-classification_requests:
+      chat_uuid: chat_uuid
+      message_author: profile_user_name
+      message_source: profile_platform
+      message: message

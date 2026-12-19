@@ -1,8 +1,35 @@
 sicken_agent:
-  server_addr: 10.1.1.1
+  server_addr: 10.0.3.1
   server_port: 9999
   kill_on_timeout: False
 
+  # Reconnection with the agent server
+  # reconnect: when the connection with the agent server is gone the agent keeps
+  #            trying to reconnect instead of exiting. Set to False for the old
+  #            behaviour (exit when the connection is lost).
+  reconnect: True
+  # reconnect_delay: delay (in seconds) before the first reconnection attempt.
+  #                  Every next attempt waits twice as long, up to reconnect_delay_max.
+  reconnect_delay: 1
+  reconnect_delay_max: 10
+  # reconnect_attempts: how many times the socket.io client retries a dropped connection
+  #                     before the agent restarts the whole connection sequence. 0 = unlimited.
+  reconnect_attempts: 0
+  # ping_interval: how often (in seconds) the agent reports to the agent server that it is alive.
+  #                The agent server drops agents that do not ping for ~10 seconds.
+  ping_interval: 1
+
 terminal:
-  cols: 80
-  rows: 24
+  cols: 120
+  rows: 70
+  # home: the HOME variable passed to the processes spawned on the agent.
+  #       Default: HOME of the user running the agent.
+  #home: /home/sicken
+  # path: the PATH variable passed to the processes spawned on the agent.
+  #path: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+log:
+  # file: path of a log file. When set, the agent logs to the file in addition to
+  #       the console (systemd captures the console output in the journal).
+  #file: /var/log/sicken-agent.log
+  debug: False

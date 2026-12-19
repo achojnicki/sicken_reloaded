@@ -1,0 +1,61 @@
+#
+# Sicken.ai VM Agent (sicken-agent) - systemd unit
+#
+# Installation:
+#   sudo cp systemd/sicken-agent.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now sicken-agent
+#
+# Logs:
+#   journalctl -u sicken-agent -f
+#
+# The agent needs the files from the "agent" directory of the Sicken.ai
+# installation in /opt/sicken_reloaded/agent and it reads its configuration from
+# /opt/sicken_reloaded/agent/config.yaml (server address/port, reconnection,
+# terminal size). Edit that file before starting the service.
+#
+# The agent keeps running in the foreground, reconnects to the agent server by
+# itself when the connection is gone and exits with code 0 on SIGTERM/SIGINT
+# (after it disconnects and terminates the processes it spawned).
+#
+
+[Unit]
+Description=Sicken.ai VM Agent (sicken-agent)
+Documentation=https://github.com/adrianchojnicki/sicken_reloaded
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/sicken_reloaded/agent
+ExecStart=/usr/bin/python3 /opt/sicken_reloaded/agent/__main__.py --config /opt/sicken_reloaded/agent/config.yaml
+
+# The agent reconnects by itself, so systemd restarts it only when the process
+# really dies (crash, kill, configuration error).
+Restart=always
+RestartSec=5
+
+# SIGTERM makes the agent disconnect from the agent server and terminate the
+# processes it spawned. Everything left in the control group is killed after
+# TimeoutStopSec.
+KillSignal=SIGTERM
+TimeoutStopSec=20
+
+# Logs go to the journal (SyslogIdentifier=sicken-agent).
+# For a log file as well, set "log.file" in /opt/sicken_reloaded/agent/config.yaml
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=sicken-agent
+# The agent logs line by line so nothing stays in the stdout buffer.
+Environment=PYTHONUNBUFFERED=1
+
+# The agent executes the commands requested by the LLM on the target machine and
+# most of them need root (a lab/CTF VM). Uncomment the two lines below to run the
+# agent as a dedicated, unprivileged user instead.
+#User=sicken
+#Group=sicken
+
+[Install]
+WantedBy=multi-user.target

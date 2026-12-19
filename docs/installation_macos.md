@@ -1,4 +1,4 @@
-# Installing Sicken on macOS
+# Installing Sicken.ai on macOS
 
 > **This is a platform-specific supplement.** For the full end-user guide — configuration, GUI usage, agent setup, troubleshooting — see the repository [`README.md`](../readme.md).
 
@@ -52,7 +52,7 @@
    python3.12 /opt/sicken_reloaded/tools/load_memories.py   # older checkouts: load_classifications.py
    ```
 
-6. **Start Sicken:**
+6. **Start Sicken.ai:**
 
    ```bash
    # Apple Silicon
@@ -78,7 +78,7 @@ python3.12 -c "import wx, redis, pymongo, openai, socketio, yaml; print('OK')"
 | Installer cannot find `python3.12` | On Intel, change the Homebrew path in `install_macos.sh` to `/usr/local/bin/python3.12`. |
 | wxPython build fails | Ensure the Xcode command-line tools are installed (`xcode-select --install`) and enough RAM is available. |
 | MongoDB/Redis not running | `brew services start mongodb-community@8.0` and `brew services start redis`. |
-| `No module named 'wx'` | Install with the same `python3.12` that launches Sicken. |
-| GUI does not open | Launch Sicken from a Terminal inside your macOS desktop session, not over SSH. |
+| `No module named 'wx'` | Install with the same `python3.12` that launches Sicken.ai. |
+| GUI does not open | Launch Sicken.ai from a Terminal inside your macOS desktop session, not over SSH. |
 
 For everything else, see the root [`README.md`](../readme.md).

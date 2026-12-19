@@ -1,4 +1,4 @@
-# 📚 Sicken Documentation
+# 📚 Sicken.ai Documentation
 
 > **Start with the main end-user guide:** [`../readme.md`](../readme.md)
 
@@ -8,7 +8,7 @@ The root `readme.md` is the complete, current guide for **Sicken.ai Reloaded v3*
 - Installation on Debian, Astra Linux, macOS, and Windows 11
 - API keys, Redis, MongoDB, and worker configuration
 - Database bootstrap (classifications and knowledge)
-- Running Sicken and desktop/systemd autostart
+- Running Sicken.ai and desktop/systemd autostart
 - GUI usage (Chat, Logs, Memories, Historic Chats, screenshots)
 - VM Agent deployment and security
 - Multiple instances, operations, troubleshooting, and FAQ
@@ -27,4 +27,4 @@ The root `readme.md` is the complete, current guide for **Sicken.ai Reloaded v3*
 
 ---
 
-<p align="center"><i>"I'm not just an AI — I'm <b>Sicken</b>. 💀⚡"</i></p>
+<p align="center"><i>"I'm not just an AI — I'm <b>Sicken.ai</b>. 💀⚡"</i></p>

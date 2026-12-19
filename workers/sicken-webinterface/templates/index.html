@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>{{ title }}</title>
+	<meta name="description" content="Sicken.ai - a self-hosted AI companion.">
+	<link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/logo.svg') }}?v={{ asset_version }}">
+	<meta name="sicken-logo" content="{{ url_for('static', filename='img/logo.svg') }}?v={{ asset_version }}">
+	<meta name="sicken-avatar" content="{{ url_for('static', filename='img/logo-avatar.png') }}?v={{ asset_version }}">
+	<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v={{ asset_version }}">
+</head>
+<body>
+	<div class="backdrop-grid" aria-hidden="true"></div>
+
+	<div class="app" id="app">
+		<aside class="sidebar" id="sidebar">
+			<div class="brand">
+				<img class="brand-logo" src="{{ url_for('static', filename='img/logo.svg') }}" alt="Sicken logo">
+				<div class="brand-text">
+					<span class="brand-name">{{ title }}</span>
+					<span class="brand-sub">{{ subtitle }}</span>
+				</div>
+			</div>
+
+			<button class="btn btn-primary new-chat" id="new-chat" type="button">
+				<span class="btn-plus">+</span> New chat
+			</button>
+
+			<div class="sidebar-label">Historic chats</div>
+			<nav class="chat-list" id="chat-list" aria-label="Chats">
+				<div class="chat-list-empty">No chats yet.</div>
+			</nav>
+
+			<footer class="sidebar-footer">
+				<div class="status" id="status" title="Connection status">
+					<span class="status-dot" id="status-dot"></span>
+					<span class="status-text" id="status-text">Connecting...</span>
+				</div>
+				<div class="version" id="version">sicken-webinterface</div>
+			</footer>
+		</aside>
+
+		<main class="main">
+			<header class="topbar">
+				<button class="icon-btn" id="toggle-sidebar" type="button" title="Toggle sidebar">&#9776;</button>
+
+				<div class="topbar-title">
+					<span class="chat-title" id="chat-title">New chat</span>
+					<span class="chat-subtitle" id="chat-subtitle"></span>
+				</div>
+
+				<div class="topbar-actions">
+					<button class="icon-btn" id="open-logs" type="button" title="Logs">Logs</button>
+					<button class="icon-btn" id="open-about" type="button" title="About Sicken">About</button>
+				</div>
+			</header>
+
+			<section class="messages" id="messages" aria-live="polite">
+				<div class="hero" id="hero">
+					<img class="hero-logo" src="{{ url_for('static', filename='img/logo.svg') }}" alt="">
+					<h1 class="hero-title">{{ title }}</h1>
+					<p class="hero-text">
+						A self-hosted AI companion running on your own infrastructure.
+						Ask, plan, inspect and let Sicken work.
+					</p>
+					<div class="hero-chips" id="hero-chips">
+						<button class="chip" type="button" data-text="Who are you, Sicken?">Who are you?</button>
+						<button class="chip" type="button" data-text="What can you do for me?">What can you do?</button>
+						<button class="chip" type="button" data-text="/help">/help</button>
+					</div>
+				</div>
+			</section>
+
+			<form class="composer" id="composer" autocomplete="off">
+				<textarea
+					class="composer-input"
+					id="input"
+					rows="1"
+					placeholder="Message Sicken...  (Enter to send, Shift+Enter for a new line)"
+					aria-label="Message"
+				></textarea>
+				<button class="btn btn-send" id="send" type="submit" title="Send">
+					<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+					<span>Send</span>
+				</button>
+			</form>
+		</main>
+
+		<aside class="drawer" id="drawer" aria-hidden="true">
+			<div class="drawer-resizer" id="drawer-resizer" role="separator" aria-orientation="vertical"
+				aria-label="Resize the side panel" tabindex="0"
+				title="Drag to resize · double-click to reset"></div>
+
+			<header class="drawer-head">
+				<div class="drawer-tabs">
+					<button class="drawer-tab" id="tab-logs" type="button" data-panel="logs">Logs</button>
+					<button class="drawer-tab" id="tab-about" type="button" data-panel="about">About</button>
+				</div>
+				<button class="icon-btn" id="close-drawer" type="button" title="Close">&times;</button>
+			</header>
+
+			<section class="drawer-panel" id="panel-logs">
+				<div class="logs-toolbar">
+					<input type="search" class="logs-filter" id="logs-filter" placeholder="Filter logs...">
+					<label class="logs-autoscroll"><input type="checkbox" id="logs-autoscroll" checked> follow</label>
+				</div>
+				<div class="logs" id="logs"></div>
+			</section>
+
+			<section class="drawer-panel" id="panel-about" hidden>
+				<h2>About Sicken</h2>
+				<p>
+					<b>Sicken</b> is a modular, multi-platform AI assistant. It is not a hosted chatbot &mdash;
+					it runs on your own infrastructure: a supervisor process, a set of independent workers
+					talking over a Redis Pub/Sub event bus, a MongoDB-backed memory of chats, memories and
+					knowledge, and an LLM backend of your choice.
+				</p>
+				<h3>Workers</h3>
+				<ul>
+					<li><b>sicken-gui</b> &mdash; the wxPython desktop interface</li>
+					<li><b>sicken-webinterface</b> &mdash; this browser interface (Flask + SSE)</li>
+					<li><b>sicken-deepseek_llm_commands</b> / <b>sicken-llamacpp_llm_commands</b> &mdash; LLM backends</li>
+					<li><b>sicken-classification</b> &mdash; memory classification</li>
+					<li><b>sicken-web_worker</b> &mdash; web search and scraping</li>
+					<li><b>sicken-agent_server</b> &mdash; bridge to the VM agent</li>
+					<li><b>sicken-log_worker</b> / <b>sicken-events_redis</b> &mdash; logs and event routing</li>
+				</ul>
+				<h3>This interface</h3>
+				<p>
+					A Flask backend exposes a small JSON API and a Server-Sent Events stream; the frontend is
+					a dependency-free single page application. Messages are published on the event bus as
+					<i>message_entered</i>, answers arrive as <i>request_responded</i> events &mdash; the same
+					path the desktop GUI uses.
+				</p>
+				<h3>Keyboard</h3>
+				<ul>
+					<li><b>Enter</b> &mdash; send the message</li>
+					<li><b>Shift + Enter</b> &mdash; new line</li>
+					<li><b>Ctrl / Cmd + K</b> &mdash; focus the composer</li>
+				</ul>
+				<h3>Service</h3>
+				<div class="about-status" id="about-status"></div>
+			</section>
+		</aside>
+	</div>
+
+	<div class="toasts" id="toasts"></div>
+
+	<script src="{{ url_for('static', filename='js/markdown.js') }}?v={{ asset_version }}"></script>
+	<script src="{{ url_for('static', filename='js/app.js') }}?v={{ asset_version }}"></script>
+</body>
+</html>

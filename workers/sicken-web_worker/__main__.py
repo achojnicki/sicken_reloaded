@@ -54,91 +54,83 @@ class Web_worker:
 		self._log.success('Worker sicken-web_worker initialised successfully')
 
 			
+	def _send_search_feedback(self, message, search_status, search_results):
+		try:
+			self._events.event(
+				event_name='search_feedback',
+				event_data={
+					"search_uuid": message.get('search_uuid'),
+					"search_query": message.get('search_query'),
+					"search_results_limit": message.get('search_results_limit'),
+					"search_status": search_status,
+					"search_results": search_results
+				})
+		except:
+			self._log.exception('Failed to emit the search_feedback event')
+
+
+	def _send_scrape_feedback(self, message, scrape_status, scrape_result):
+		try:
+			self._events.event(
+				event_name='scrape_feedback',
+				event_data={
+					"scrape_status": scrape_status,
+					"scrape_uuid": message.get('scrape_uuid'),
+					"scrape_url": message.get('scrape_url'),
+					"scrape_result": scrape_result
+				})
+		except:
+			self._log.exception('Failed to emit the scrape_feedback event')
+
+
 	def _search_request(self, data):
-		try:		
-			message=data
-			
+		message=data
+
+		try:
 			results=self._firecrawl.search(
 				query=message['search_query'], 
 				limit=message['search_results_limit']
 				)
 
-			data=[]
+			search_results=[]
 			for result in results.web:
-				data.append(dict(result))
+				search_results.append(dict(result))
 
-			self._events.event(
-				event_name='search_feedback',
-				event_data={
-					"search_uuid": message['search_uuid'],
-					"search_query": message['search_query'],
-					"search_results_limit": message['search_results_limit'],
-					"search_results": data
-				})
+			self._send_search_feedback(message, "Success", search_results)
 
-		except:
-			self._log.exception('Exception occured')
-			raise
+		except Exception:
+			self._log.exception('Exception occured while performing the web search')
+			self._send_search_feedback(message, "Failed", None)
 
 
 	def _scrape_request(self, data):
-		try:		
-			message=data
-			
+		message=data
+
+		try:
 			result=self._firecrawl.scrape(
 				url=message['scrape_url'],
 				formats=['markdown']
 				)
 
-			self._events.event(
-				event_name='scrape_feedback',
-				event_data={
-					"scrape_status": "Success",
-					"scrape_uuid": message['scrape_uuid'],
-					"scrape_url": message['scrape_url'],
-					"scrape_result": result.markdown
-				})
+			self._send_scrape_feedback(message, "Success", result.markdown)
 			self._log.success(f'Webpage {message["scrape_url"]} scraped successfully.')
 
 		except BadRequestError as e:
-			self._events.event(
-				event_name='scrape_feedback',
-				event_data={
-					"scrape_status": "Failed",
-					"scrape_uuid": message['scrape_uuid'],
-					"scrape_url": message['scrape_url'],
-					"scrape_result": None	
-				})
-
+			self._send_scrape_feedback(message, "Failed", None)
 			self._log.warning(f'Scrapping webpage {message["scrape_url"]} failed. Error message: {str(e.args[0])}')
 
 		except WebsiteNotSupportedError as e:
-			self._events.event(
-				event_name='scrape_feedback',
-				event_data={
-					"scrape_status": "Failed",
-					"scrape_uuid": message['scrape_uuid'],
-					"scrape_url": message['scrape_url'],
-					"scrape_result": None	
-				})
-
+			self._send_scrape_feedback(message, "Failed", None)
 			self._log.warning(f'Scrapping webpage {message["scrape_url"]} failed. Error message: {str(e.args[0])}')
 
 		except InternalServerError as e:
-			self._events.event(
-				event_name='scrape_feedback',
-				event_data={
-					"scrape_status": "Failed",
-					"scrape_uuid": message['scrape_uuid'],
-					"scrape_url": message['scrape_url'],
-					"scrape_result": None	
-				})
-
+			self._send_scrape_feedback(message, "Failed", None)
 			self._log.warning(f'Scrapping webpage {message["scrape_url"]} failed. Error message: {str(e.args[0])}')
-			
-		except:
-			self._log.exception('Exception occured')
-			raise
+
+		except Exception:
+			self._log.exception('Exception occured while scraping the webpage')
+			self._send_scrape_feedback(message, "Failed", None)
+
 
 	def start(self):
 		self._events_listener.loop()

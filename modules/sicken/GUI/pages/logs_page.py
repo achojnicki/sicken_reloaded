@@ -1,3 +1,5 @@
+from sicken.GUI.icon import set_window_icon
+
 import wx
 import wx.grid
 from pprint import pformat
@@ -47,6 +49,8 @@ class Detailed_Window(wx.Frame):
 		self.Bind(wx.EVT_CLOSE, self._on_close)
 		self.Bind(wx.EVT_TREE_SEL_CHANGED, self._on_select, self._tree) 
 		self.SetMinSize((800,500))
+
+		set_window_icon(self, self._root)
 
 	def _on_close(self, event=None):
 		self.Hide()

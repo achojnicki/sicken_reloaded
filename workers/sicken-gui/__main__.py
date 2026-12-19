@@ -72,12 +72,34 @@ class Sicken:
 			)
 
 
+	def _is_current_chat(self, message):
+		"""True when the event belongs to the chat currently shown in the GUI.
+
+		Events carrying a chat_uuid (answers and command feedback of the LLM
+		workers) belong to that chat only - the answers and the feedback of
+		other chats running in the same session must not be shown in the
+		chat that is currently open.  Events without a chat_uuid (e.g. the
+		agent_connected feedback) are broadcast to every chat.
+		"""
+		chat_uuid=message.get('chat_uuid')
+
+		if not chat_uuid:
+			return True
+
+		return chat_uuid==self._chat_uuid
+
 	def _command_feedback(self, message):
-		if message and message['message']:
-			self._sicken_gui._chat_page.add_system_message(message['message'], esc=message['escape'])
+		if message and message.get('message'):
+			if not self._is_current_chat(message):
+				return
+
+			self._sicken_gui._chat_page.add_system_message(message['message'], esc=message.get('escape', True))
 
 	def _gui_response(self, message):
-		if message and message['speech']:
+		if message and message.get('speech'):
+			if not self._is_current_chat(message):
+				return
+
 			self._sicken_gui._chat_page.add_sickens_message(message['speech'])
 
 	def _agent_connected_feedback(self, message):

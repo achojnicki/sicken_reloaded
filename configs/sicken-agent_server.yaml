@@ -1,7 +1,7 @@
 agent_server:
   host: 10.0.3.1
   port: 9999
-  secret: secret_key_change_me_before_use
+  secret: long_random_key_here
 
 log:
   debug: true

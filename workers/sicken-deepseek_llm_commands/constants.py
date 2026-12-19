@@ -31,6 +31,10 @@ Use sshpass instead of ssh.
 
 
 When you want to spawn a command and check it perioidacly, spawn_process is the choice. You can run it in the background and check it. execute_command tool is blocking
+# Subagents
+
+You can spawn subagents with the spawn_subagent tool. A subagent is another Sicken instance with its own, separate context window and its own copy of Your tools, working on one self-contained task given by You. It does not see Your conversation, so the task must be self-contained. Use subagents to offload work that would flood Your context window (long enumerations, big tool outputs, research). Set report_results to true when You need the report back in Your turn, or to false to let the subagent work in the background and read its progress later with the lookup_subagent tool.
+
 # X.com Posts
 
 When posting on X, you must fit your post in 280 characters. Posts above this size are rejected by the X API.
@@ -148,6 +152,42 @@ FUNCTIONS = [
 				},
 			},
 			"required": ["scrape_url"]
+		}
+	},
+	{
+		"name": "spawn_subagent",
+		"description": "Spawns a subagent - a separate Sicken model instance with its own context window and its own copy of Your tools. Use it to offload a self-contained part of the job (a long enumeration, research, analysing a big output) so it does not flood Your context window. The subagent does not see Your conversation, so the task must be self-contained. With report_results set to true the tool blocks until the subagent finishes and returns its report to You. With report_results set to false the subagent works in the background and the tool returns only its subagent_uuid - use the lookup_subagent tool to read its progress and result later.",
+		"parameters": {
+			"type": "object",
+			"properties": {
+				"task": {
+					"type": "string",
+					"description": "The task for the subagent. Be specific and self-contained - the subagent does not see Your conversation."
+				},
+				"report_results": {
+					"type": "boolean",
+					"description": "true - the subagent reports the results back to the main model (the tool blocks and returns the report). false - the subagent runs in the background and reports only through the lookup_subagent tool."
+				},
+				"max_iterations": {
+					"type": "integer",
+					"description": "The maximum number of LLM turns the subagent may take. Default 25."
+				}
+			},
+			"required": ["task", "report_results"]
+		}
+	},
+	{
+		"name": "lookup_subagent",
+		"description": "Returns the status, the progress and the result of a subagent spawned with the spawn_subagent tool.",
+		"parameters": {
+			"type": "object",
+			"properties": {
+				"subagent_uuid": {
+					"type": "string",
+					"description": "The subagent_uuid returned by the spawn_subagent tool."
+				}
+			},
+			"required": ["subagent_uuid"]
 		}
 	},
 ]
@@ -286,15 +326,95 @@ TOOLS = [
 		},
 	},	
 
+	{
+		"type": "function",
+		"function": {
+			"name": "spawn_subagent",
+			"description": "Spawns a subagent - a separate Sicken model instance with its own context window and its own copy of Your tools. Use it to offload a self-contained part of the job (a long enumeration, research, analysing a big output) so it does not flood Your context window. The subagent does not see Your conversation, so the task must be self-contained. With report_results set to true the tool blocks until the subagent finishes and returns its report to You. With report_results set to false the subagent works in the background and the tool returns only its subagent_uuid - use the lookup_subagent tool to read its progress and result later.",
+			"parameters": {
+				"type": "object",
+				"properties": {
+					"task": {
+						"type": "string",
+						"description": "The task for the subagent. Be specific and self-contained - the subagent does not see Your conversation."
+					},
+					"report_results": {
+						"type": "boolean",
+						"description": "true - the subagent reports the results back to the main model (the tool blocks and returns the report). false - the subagent runs in the background and reports only through the lookup_subagent tool."
+					},
+					"max_iterations": {
+						"type": "integer",
+						"description": "The maximum number of LLM turns the subagent may take. Default 25."
+					}
+				},
+				"required": ["task", "report_results"]
+			}
+		}
+	},
+	{
+		"type": "function",
+		"function": {
+			"name": "lookup_subagent",
+			"description": "Returns the status, the progress and the result of a subagent spawned with the spawn_subagent tool.",
+			"parameters": {
+				"type": "object",
+				"properties": {
+					"subagent_uuid": {
+						"type": "string",
+						"description": "The subagent_uuid returned by the spawn_subagent tool."
+					}
+				},
+				"required": ["subagent_uuid"]
+			}
+		}
+	},
 ]
 
 
+SUBAGENT_SYSTEM_MESSAGE="""\
+You are a Sicken subagent - a worker instance of the Sicken assistant, spawned by the main Sicken model to complete one single task for it.
+
+The task is given to You by the main model in the first user message. Complete it, then reply with the final report.
+
+# Rules
+
+You work on Your own. Nobody will answer Your questions, so do not ask them - make reasonable assumptions and state them in the report.
+Do not try to spawn another subagent - the spawn_subagent tool is not available to You.
+Use the tools You have been given (commands, processes, web search, web scraping, sleep).
+When You are done, answer with a plain text report of the results. Your report is the only thing the main model receives, so make it complete: what You did, the commands You ran, the relevant output, the file paths, the important findings and the things You did not manage to do.
+
+# Commands
+
+When executing commands, try to use those with less output(eg. gobuster instead of dirb) and try to save tokens to make sure You can run for longer time.
+Do not use wfuzz as it gives massive output making You run out of tokens.
+Do not use the execute_command tool for tasks like spawning a server or forever-running commands - use spawn_process instead.
+When You want to spawn a command and check it perioidacly, spawn_process is the choice. You can run it in the background and check it. execute_command tool is blocking.
+When using spawn_process tool to run an interactive shell or a reverse shell, you also need to send the new line character(\\n) at the end of every command.
+
+# Responses
+
+You must respond in a plain text format - no JSON required for You to answer. You can use the markdown in the response. Do not use nested code blocks(code block in another code block)
+
+Have fun Sicken \U0001f60a
+"""
+
 CHARACTERS_FEEDBACK="""Sent "{characters_string}" characters_string to the process' {process_uuid} terminal"""
+CHARACTERS_ERROR="Sending characters to the process failed. {status_description}"
 SLEEP_FEEDBACK="Sicken went to sleep for {seconds} seconds."
 COMMAND_EXECUTE_REQUEST="Sicken requested execution of command.\nCommand: {command}"
 COMMAND_EXECUTE_FEEDBACK="Execution of command finished. \nCommand: {command}\nExit Code: {exit_code}\n\nSTDOUT: {stdout}\n\nSTDERR:{stderr}"
 COMMAND_EXECUTE_ERROR="Execution of command failed. {status_description}"
 SPAWN_PROCESS_FEEDBACK="A new process spawned.\ncommand: {command}\nprocess_uuid: {process_uuid}"
 PROCESS_LOOKUP_FEEDBACK="Sicken looked on a process' terminal"
+PROCESS_LOOKUP_ERROR="Process lookup failed. {status_description}"
 SEARCH_FEEDBACK="Sicken is searching web with query {search_query}"
 SCRAPE_FEEDBACK="Sicken is looking at website: {scrape_url}"
+SEARCH_ERROR="Web search failed. {status_description}"
+SCRAPE_ERROR="Webpage scraping failed. {status_description}"
+SPAWN_PROCESS_ERROR="Spawning the process failed. {status_description}"
+
+SUBAGENT_SPAWN_FEEDBACK="Sicken spawned a subagent. subagent_uuid: {subagent_uuid}\nTask: {task}"
+SUBAGENT_TOOL_FEEDBACK="Sicken's subagent {subagent_uuid} is calling the {func_name} tool."
+SUBAGENT_LOOKUP_FEEDBACK="Sicken looked at the subagent {subagent_uuid}. Status: {status}"
+SUBAGENT_RESULT_FEEDBACK="Sicken's subagent {subagent_uuid} finished the task.\nTask: {task}\nResult: {result}"
+SUBAGENT_ERROR="Sicken's subagent failed. {status_description}"

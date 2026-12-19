@@ -33,20 +33,20 @@ sicken-llamacpp_llm_commands:
 
 # A GUI for Sicken - to be used with Vtube Studio.
 sicken-gui:
-  enable: true
+  enable: false
   workers_count: 1
   uid: 7676
   gid: 7676
 
 # Classification mechanism, responsible for memory of Sicken.
 sicken-classification:
-  enable: true 
+  enable: false 
   workers_count: 1
   uid: 7676
   gid: 7676
 
 sicken-agent_server:
-  enable: false
+  enable: true
   workers_count: 1
   uid: 7676
   gid: 7676
@@ -54,5 +54,12 @@ sicken-agent_server:
 sicken-web_worker:
   enable: true
   workers_count: 1
+  uid: 7676
+  gid: 7676
+
+sicken-webinterface:
+  enable: true
+  workers_count: 1
+  stderr_as_info: true
   uid: 7676
   gid: 7676

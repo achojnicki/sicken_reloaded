@@ -93,6 +93,46 @@ class events:
 		if self._log:
 			self._log.success(f'Event {event_name} emitted successfully')
 
+	def _channel_consumers(self, channel):
+		"""Number of Redis subscribers listening on a channel.
+
+		Used to detect whether the worker handling a destination is online before
+		waiting for its response, so a missing worker returns an error instead of
+		an endless execution loop.
+		"""
+		try:
+			consumers=self._redis.pubsub_numsub(channel)
+		except Exception:
+			if self._log:
+				self._log.exception('Exception occured while counting the channel consumers')
+			return 0
+
+		if not consumers:
+			return 0
+
+		return consumers[0][1]
+
+	def build_destination(self, destination, routing_key=None):
+		dest=str(destination)
+
+		if self._session_key:
+			dest+=f'_{self._session_key}'
+
+		if routing_key:
+			dest+=f'_{routing_key}'
+
+		return dest
+
+	def destination_consumers(self, event_destination, routing_key=None):
+		"""How many workers are subscribed to the destination an event is routed to."""
+		return self._channel_consumers(
+			self.build_destination(event_destination, routing_key)
+			)
+
+	def event_bus_consumers(self):
+		"""How many workers are subscribed to the raw event channel (sicken-events_redis)."""
+		return self._channel_consumers(f'sicken-events_{self._session_key}')
+
 
 class events_listener:
 	def __init__(self, root, session_key=None, routing_key=None):

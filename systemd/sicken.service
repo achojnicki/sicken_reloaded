@@ -1,3 +1,9 @@
+# Placeholder for future systemd support.
+# This unit expects the future daemonize mode (Type=forking + PID file).
+# The default v3 configuration runs in the foreground (daemonize: false).
+# The paths below reflect an older /opt/sicken layout and are not used by the
+# default /opt/sicken_reloaded installation. Adjust them before enabling.
+
 [Unit]
 Description=Sicken-Concurrent
 After=network.target nss-lookup.target mongod.service redis-server.service
