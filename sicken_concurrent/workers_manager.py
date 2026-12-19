@@ -261,7 +261,7 @@ class Workers_manager:
 		for worker in self._workers:
 			if not self._workers[worker]['start_once'] or (self._workers[worker]['start_once'] and not self._workers[worker]['started_already']):
 				self._start_workers(worker)
-				self._workers[worker['started_already']]=True
+				self._workers[worker]['started_already']=True
 
 	def task_windows(self):
 		for process in self._active_workers:
