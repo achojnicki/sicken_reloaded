@@ -96,12 +96,16 @@ class sicken_agent:
 	DEFAULT_RECONNECT_DELAY=1
 	DEFAULT_RECONNECT_DELAY_MAX=10
 	DEFAULT_PING_INTERVAL=1
+	DEFAULT_PING_TIMEOUT=10
 	DEFAULT_TERMINAL_COLS=120
 	DEFAULT_TERMINAL_ROWS=70
 	DEFAULT_HOME='/home/sicken'
 	DEFAULT_PATH='/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 
 	SHUTDOWN_PROCESS_GRACE_TIME=5
+	SHUTDOWN_DISCONNECT_GRACE_TIME=5
+	CONNECT_WAIT_TIMEOUT=10
+	CONNECTION_CHECK_INTERVAL=0.5
 
 	def __init__(self, config_path=None):
 		self._active=True
@@ -129,6 +133,17 @@ class sicken_agent:
 		self._reconnect_delay=float(self._cfg('sicken_agent','reconnect_delay',self.DEFAULT_RECONNECT_DELAY))
 		self._reconnect_delay_max=float(self._cfg('sicken_agent','reconnect_delay_max',self.DEFAULT_RECONNECT_DELAY_MAX))
 		self._ping_interval=float(self._cfg('sicken_agent','ping_interval',self.DEFAULT_PING_INTERVAL))
+		self._ping_timeout=float(self._cfg('sicken_agent','ping_timeout',self.DEFAULT_PING_TIMEOUT))
+
+		if self._ping_interval<=0:
+			self._ping_interval=self.DEFAULT_PING_INTERVAL
+		if self._ping_timeout<self._ping_interval:
+			self._ping_timeout=self._ping_interval
+
+		# monotonic() time of the last proof that the agent server is alive
+		self._last_pong=monotonic()
+		# set by the ping watchdog when the connection is considered dead
+		self._reconnect_requested=Event()
 
 		if self._reconnect_delay<0:
 			self._reconnect_delay=0
@@ -175,18 +190,24 @@ class sicken_agent:
 
 
 	def _make_client(self):
+		# The socket.io client's own reconnection is disabled on purpose: it
+		# retries silently (the library logging is turned off), it never gives up
+		# and - when the connection dies in a way the library cannot see (a broken
+		# write loop, a black-holed TCP connection) - the client keeps reporting
+		# itself as connected forever. The reconnection is handled by
+		# _connection_loop, which always rebuilds the client from scratch and logs
+		# every attempt.
 		client=socketio.Client(
 			logger=False,
 			engineio_logger=False,
 			handle_sigint=False,
-			reconnection=self._reconnect,
-			reconnection_attempts=int(self._cfg('sicken_agent','reconnect_attempts',self.DEFAULT_RECONNECT_ATTEMPTS)),
-			reconnection_delay=self._reconnect_delay,
-			reconnection_delay_max=self._reconnect_delay_max
+			reconnection=False
 			)
 
-		client.on('connect', handler=self._on_connect, namespace="/")
-		client.on('disconnect', handler=self._on_disconnect, namespace="/")
+		# Every handler is bound to its own client object, so events coming from a
+		# client that has already been dropped are ignored.
+		client.on('connect', handler=lambda: self._on_connect(client), namespace="/")
+		client.on('disconnect', handler=lambda reason=None: self._on_disconnect(client, reason), namespace="/")
 		client.on('command_request', namespace="/", handler=self._execute_command)
 		client.on('spawn_process_request', namespace="/", handler=self.spawn_process)
 		client.on('terminal_snapshot_request', namespace="/", handler=self.process_terminal_snapshot_request)
@@ -195,14 +216,22 @@ class sicken_agent:
 		return client
 
 
-	def _on_connect(self):
+	def _on_connect(self, client=None):
+		if client is not None and client is not self._socketio:
+			return
+
+		self._last_pong=monotonic()
 		self._log.success(f'Connected to the agent server at:{self.server_url}')
 		self._register_agent()
 
 
-	def _on_disconnect(self, reason=None):
+	def _on_disconnect(self, client=None, reason=None):
 		if not self._active:
 			self._log.info('Disconnected from the agent server')
+			return
+
+		if client is not None and client is not self._socketio:
+			self._log.debug(f'Ignoring the disconnect of an already dropped connection ({reason})')
 			return
 
 		if self._reconnect:
@@ -433,9 +462,13 @@ class sicken_agent:
 		self._log.info(f'Connecting to the agent server at:{self.server_url}')
 		self._socketio.connect(
 			self.server_url,
-			wait_timeout=60,
+			wait_timeout=self.CONNECT_WAIT_TIMEOUT,
 			retry=False
 			)
+
+
+	def _pong(self, *arguments):
+		self._last_pong=monotonic()
 
 
 	def _ping(self):
@@ -445,11 +478,31 @@ class sicken_agent:
 			if socketio_client is not None and socketio_client.connected:
 				self._log.debug('Pinging server')
 				try:
-					socketio_client.emit('agent_ping', namespace="/")
+					# The agent server acknowledges the ping. The acknowledgement
+					# is the only proof that the connection is really alive - a
+					# socket.io client that reports itself as connected can be
+					# sending into a black hole.
+					socketio_client.emit('agent_ping', namespace="/", callback=self._pong)
 				except Exception as exception:
 					self._log.warning(f'Failed to ping the agent server: {exception}')
 
+				self._check_connection_liveness()
+
 			self._shutdown_event.wait(timeout=self._ping_interval)
+
+
+	def _check_connection_liveness(self):
+		if self._reconnect_requested.is_set():
+			return
+
+		elapsed=monotonic()-self._last_pong
+
+		if elapsed<self._ping_timeout:
+			return
+
+		self._log.warning(f'The agent server has not acknowledged a ping for {elapsed:.1f} seconds. The connection is dead - dropping it and reconnecting.')
+		self._reconnect_requested.set()
+
 
 	def ping(self):
 		t=Thread(target=self._ping, args=())
@@ -479,21 +532,17 @@ class sicken_agent:
 	def _shutdown(self):
 		self._active=False
 		self._shutdown_event.set()
+		self._reconnect_requested.set()
 
-		socketio_client=self._socketio
-		self._socketio=None
+		if self._socketio is not None:
+			self._log.info('Disconnecting from the agent server')
 
-		if socketio_client is not None:
-			try:
-				if socketio_client.connected:
-					self._log.info('Disconnecting from the agent server')
-					socketio_client.disconnect()
-			except Exception as exception:
-				self._log.debug(f'Ignoring the error while disconnecting: {exception}')
+		self._drop_client(wait_timeout=self.SHUTDOWN_DISCONNECT_GRACE_TIME)
 
 		self._terminate_processes()
 
 		self._log.info('sicken-agent stopped')
+
 
 	def _terminate_processes(self):
 		with self._processes_lock:
@@ -538,9 +587,12 @@ class sicken_agent:
 
 
 	def _connection_loop(self):
+		reconnect_attempts=int(self._cfg('sicken_agent','reconnect_attempts',self.DEFAULT_RECONNECT_ATTEMPTS))
 		delay=self._reconnect_delay
+		attempts=0
 
 		while self._active:
+			self._reconnect_requested.clear()
 			self._socketio=self._make_client()
 
 			try:
@@ -549,9 +601,17 @@ class sicken_agent:
 				raise
 			except Exception as exception:
 				self._log.warning(f'Could not connect to the agent server at:{self.server_url}. Reason: {exception}')
+				self._drop_client()
 
 				if not self._reconnect:
 					self._log.warning('Reconnection is disabled. Exitting...')
+					self._exit_code=1
+					return
+
+				attempts+=1
+
+				if reconnect_attempts and attempts>=reconnect_attempts:
+					self._log.warning(f'Giving up after {attempts} failed connection attempts. Exitting...')
 					self._exit_code=1
 					return
 
@@ -563,16 +623,14 @@ class sicken_agent:
 				continue
 
 			delay=self._reconnect_delay
+			attempts=0
 
-			try:
-				self._socketio.wait()
-			except shutdown_requested:
-				raise
-			except Exception as exception:
-				self._log.warning(f'The connection with the agent server ended with an error: {exception}')
+			self._wait_for_the_connection_to_end()
 
 			if not self._active:
 				return
+
+			self._drop_client()
 
 			if not self._reconnect:
 				self._log.warning('Disconnected from the agent server. Reconnection is disabled. Exitting...')
@@ -582,6 +640,45 @@ class sicken_agent:
 			self._log.info(f'Disconnected from the agent server. Reconnecting in {delay:.1f} seconds')
 			if self._shutdown_event.wait(timeout=delay):
 				return
+
+
+	def _wait_for_the_connection_to_end(self):
+		while self._active:
+			socketio_client=self._socketio
+
+			if socketio_client is None or not socketio_client.connected:
+				return
+
+			if self._reconnect_requested.is_set():
+				return
+
+			if self._shutdown_event.wait(timeout=self.CONNECTION_CHECK_INTERVAL):
+				return
+
+
+	def _drop_client(self, wait_timeout=0):
+		socketio_client=self._socketio
+		self._socketio=None
+
+		if socketio_client is None:
+			return
+
+		def disconnect():
+			try:
+				if socketio_client.connected:
+					socketio_client.disconnect()
+			except Exception as exception:
+				self._log.debug(f'Ignoring the error while disconnecting: {exception}')
+
+		# disconnect() joins the socket.io threads, so it can block for a long time
+		# (or forever) on a dead transport. It is always done in a background
+		# thread - the agent must never wait for a connection that is gone.
+		thread=Thread(target=disconnect, args=())
+		thread.daemon=True
+		thread.start()
+
+		if wait_timeout>0:
+			thread.join(timeout=wait_timeout)
 
 
 	def start(self):

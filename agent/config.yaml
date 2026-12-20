@@ -12,12 +12,18 @@ sicken_agent:
   #                  Every next attempt waits twice as long, up to reconnect_delay_max.
   reconnect_delay: 1
   reconnect_delay_max: 10
-  # reconnect_attempts: how many times the socket.io client retries a dropped connection
-  #                     before the agent restarts the whole connection sequence. 0 = unlimited.
+  # reconnect_attempts: how many consecutive connection attempts the agent makes
+  #                     before it gives up and exits (systemd restarts it then). 0 = unlimited.
   reconnect_attempts: 0
   # ping_interval: how often (in seconds) the agent reports to the agent server that it is alive.
   #                The agent server drops agents that do not ping for ~10 seconds.
   ping_interval: 1
+  # ping_timeout: how long (in seconds) the agent waits for the agent server to acknowledge
+  #               a ping before it decides that the connection is dead, drops it and
+  #               reconnects. Keep it lower than the time the agent server takes to drop an
+  #               agent (~10 seconds), otherwise the agent server forgets the agent before
+  #               the agent notices that the connection is gone.
+  ping_timeout: 10
 
 terminal:
   cols: 120

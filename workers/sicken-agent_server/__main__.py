@@ -31,6 +31,9 @@ class agent_server:
 	NO_AGENTS_ONLINE_DESCRIPTION="No connection with the VM. No agents online."
 	PROCESS_UNKNOWN_DESCRIPTION="The process with the given process_uuid is unknown to the agent_server. It was probably never spawned or the agent_server has been restarted since it was spawned."
 
+	# an agent that does not ping for that many seconds is removed from the list of the online agents
+	AGENT_PING_TIMEOUT=10
+
 	def __init__(self, application, socketio):
 		self.application=application
 		self.socketio=socketio
@@ -101,19 +104,29 @@ class agent_server:
 	def _agents_checker(self):
 		while True:
 			try:
-				for agent in self._agents:
-					if self._agents[agent]['last_ping']:
-						if time() - self._agents[agent]['last_ping']>=10:
-							self._log.info(f"removing agent  {self._agents[agent]['sid']}")
-							with self._sid2agent_uuid_lock:
-								del self._sid2agent_uuid[self._agents[agent]['sid']]
+				for agent_uuid in list(self._agents):
+					with self._agents_lock:
+						agent=self._agents.get(agent_uuid)
 
-							with self._agents_lock:
-								del self._agents[agent]
+					if agent is None or not agent['last_ping']:
+						continue
 
-				self.socketio.sleep(1)
-			except RuntimeError:
-				pass
+					elapsed=time()-agent['last_ping']
+
+					if elapsed<self.AGENT_PING_TIMEOUT:
+						continue
+
+					self._log.warning(f"the agent {agent_uuid} (sid: {agent['sid']}) has not pinged for {elapsed:.1f} seconds - removing it from the list of the online agents")
+
+					with self._sid2agent_uuid_lock:
+						self._sid2agent_uuid.pop(agent['sid'], None)
+
+					with self._agents_lock:
+						self._agents.pop(agent_uuid, None)
+			except Exception as exception:
+				self._log.warning(f'The agents checker failed: {exception}')
+
+			self.socketio.sleep(1)
 
 	def _connect(self):
 		pass
@@ -143,12 +156,33 @@ class agent_server:
 
 
 	def _ping(self, data=None):
-		if request.sid in self._sid2agent_uuid:
-			agent_uuid=self._sid2agent_uuid[request.sid]
-			if agent_uuid in self._agents:
-				with self._agents_lock:
-					self._agents[agent_uuid]['last_ping']=time()
+		with self._sid2agent_uuid_lock:
+			agent_uuid=self._sid2agent_uuid.get(request.sid)
 
+		if agent_uuid is None:
+			return
+
+		with self._agents_lock:
+			agent=self._agents.get(agent_uuid)
+
+			if agent is not None:
+				agent['last_ping']=time()
+
+
+	def _disconnect(self, reason=None):
+		sid=request.sid
+
+		with self._sid2agent_uuid_lock:
+			agent_uuid=self._sid2agent_uuid.pop(sid, None)
+
+		if agent_uuid is None:
+			self._log.info(f'a client disconnected. sid: {sid}, reason: {reason}')
+			return
+
+		with self._agents_lock:
+			self._agents.pop(agent_uuid, None)
+
+		self._log.warning(f'the agent {agent_uuid} (sid: {sid}) has disconnected. Reason: {reason}')
 
 	def _agents_sids(self):
 		with self._agents_lock:
@@ -342,6 +376,7 @@ class agent_server:
 
 	def bind_socketio_events(self):
 		self.socketio.on_event('connect', self._connect, namespace="/")
+		self.socketio.on_event('disconnect', self._disconnect, namespace="/")
 
 		self.socketio.on_event('agent_connect', self._agent_connect, namespace="/")
 		self.socketio.on_event('agent_ping', self._ping, namespace="/")
