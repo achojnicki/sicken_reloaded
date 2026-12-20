@@ -86,7 +86,7 @@ The `message_entered` routing lives in `configs/events.yaml` (section
 | `GET` | `/api/health` | Worker status: Redis, events, Mongo, uptime, clients. |
 | `GET` | `/api/chats` | Historic chats with a short preview. |
 | `POST` | `/api/chats` | Create an empty chat. |
-| `GET` | `/api/chats/<chat_uuid>/messages` | Normalised message history of a chat. |
+| `GET` | `/api/chats/<chat_uuid>/messages` | Normalised message history of a chat (a stored message expands into every bubble it renders as - the `reasoning_content` of Sicken and of the tool calls is its own Sicken bubble, exactly like it is when it arrives live). |
 | `POST` | `/api/messages` | `{"chat_uuid": null, "message": "hi"}` - publish `message_entered`. |
 | `GET` | `/api/logs?limit=200` | Recent log entries buffered in memory. |
 | `GET` | `/api/stream` | Server-Sent Events stream (`response`, `system`, `log`). |

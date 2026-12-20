@@ -6,28 +6,68 @@ SICKEN_AUTHOR="Sicken.ai"
 SYSTEM_AUTHORS=("function", "tool_calls")
 
 
-def normalise_message(message:dict)->dict:
-	"""Converts a stored chat message into the shape consumed by the web UI."""
+def normalise_message(message:dict)->list:
+	"""Converts a stored chat message into the bubbles consumed by the web UI.
+
+	One stored message can render as more than one bubble.  The LLM workers keep
+	the chain of thought in the "reasoning_content" field, next to the answer (or
+	next to the tool payload) - and live it arrives as its own response event, so
+	it shows up as a separate Sicken message in the chat window.  It has to be
+	emitted here too, otherwise the reasoning the user just watched appears to
+	vanish as soon as the chat is reloaded from the database.
+	"""
 	author=message.get('message_author') or 'unknown'
+	message_source=message.get('message_source')
+	gesture=message.get('gesture')
+
+	entries=[]
+
+	reasoning=message.get('reasoning_content')
+
+	if reasoning:
+		# the live event stream carries the reasoning as a plain Sicken reply -
+		# mirror that (same role, same author) so a reload looks the same
+		entries.append({
+			'role': 'sicken',
+			'author': SICKEN_AUTHOR,
+			'message_source': message_source,
+			'text': reasoning,
+			'gesture': None
+			})
 
 	if author==SICKEN_AUTHOR:
-		text=message.get('speech') or message.get('reasoning_content') or message.get('message') or ''
-		role='sicken'
+		text=message.get('speech') or message.get('message') or ''
+
+		# a message holding only reasoning_content has already been rendered above
+		if text or not entries:
+			entries.append({
+				'role': 'sicken',
+				'author': author,
+				'message_source': message_source,
+				'text': text,
+				'gesture': gesture
+				})
 	elif author in SYSTEM_AUTHORS:
 		payload=message.get('tool_calls') if author=='tool_calls' else message.get('message')
 		text=payload if isinstance(payload, str) else dumps(payload, indent=2, ensure_ascii=False, default=str)
-		role='system'
-	else:
-		text=message.get('message') or message.get('speech') or ''
-		role='user'
 
-	return {
-		'role': role,
-		'author': author,
-		'message_source': message.get('message_source'),
-		'text': text or '',
-		'gesture': message.get('gesture')
-		}
+		entries.append({
+			'role': 'system',
+			'author': author,
+			'message_source': message_source,
+			'text': text or '',
+			'gesture': gesture
+			})
+	else:
+		entries.append({
+			'role': 'user',
+			'author': author,
+			'message_source': message_source,
+			'text': message.get('message') or message.get('speech') or '',
+			'gesture': gesture
+			})
+
+	return entries
 
 
 def chat_preview(messages:list)->str:

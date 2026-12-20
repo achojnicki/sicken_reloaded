@@ -193,7 +193,11 @@ def create_app(root)->Flask:
 			if not root._store.get_chat(chat_uuid):
 				return api_error('Chat not found.', 404)
 
-			messages=[normalise_message(message) for message in root._store.get_chat_messages(chat_uuid)]
+			# a stored message can expand into several bubbles (reasoning + answer)
+			messages=[]
+
+			for message in root._store.get_chat_messages(chat_uuid):
+				messages.extend(normalise_message(message))
 		except Exception as exception:
 			return api_error(f'Could not read the chat: {exception}')
 
