@@ -85,10 +85,6 @@ sicken-deepseek_llm_commands:
       message: message
       speech: speech
 
-  publish_x_post:
-    sicken-publish_x_post_requests:
-      post_content: post_content
-
 
 #<------>
 sicken-llamacpp_llm:
@@ -169,10 +165,6 @@ sicken-llamacpp_llm_commands:
       message_author: message_author
       message: message
       speech: speech
-
-  publish_x_post:
-    sicken-publish_x_post_requests:
-      post_content: post_content
 
 sicken-log_worker:
   gui_logs:
