@@ -38,6 +38,7 @@ sicken-agent_server:
       command: command
       terminal_snapshot: terminal_snapshot
       status: status
+      status_description: status_description
       exit_code: exit_code
 
 sicken-deepseek_llm_commands:

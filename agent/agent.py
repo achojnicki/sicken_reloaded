@@ -3,12 +3,13 @@ from adislog import adislog
 
 from argparse import ArgumentParser
 from os import environ, read, write, close, makedirs, chdir
-from os.path import abspath, dirname, isfile, join
+from os.path import abspath, dirname, expanduser, isfile, join
 from platform import system
 from select import select
 from signal import SIGTERM, SIGINT, signal
 from subprocess import Popen, PIPE, TimeoutExpired
 from sys import stdout, stderr
+from tempfile import gettempdir
 from threading import Thread, Event, Lock
 from time import sleep, monotonic
 from uuid import uuid4
@@ -17,10 +18,21 @@ import socketio
 import pyte
 import psutil
 
-if system()=='Linux' or system()=='Darwin':
+# spawn_process and the terminal tools (lookup_process, send_process_characters)
+# are built on the Unix pseudo terminal (pty) mechanics, which do not exist on
+# Windows. The capability is detected once, at import time. When pty is not
+# available the agent still works - the LLM keeps execute_command for running
+# commands, and every attempt to use spawn_process is answered with an error
+# explaining that the tool is unavailable on this platform.
+try:
 	import pty
 	import fcntl, termios
 	from os import setsid
+	TERMINAL_SUPPORTED=True
+except ImportError:
+	TERMINAL_SUPPORTED=False
+
+IS_WINDOWS=system()=='Windows'
 
 AGENT_DIRECTORY=dirname(abspath(__file__))
 DEFAULT_CONFIG_PATH=join(AGENT_DIRECTORY,'config.yaml')
@@ -88,8 +100,26 @@ class shutdown_requested(Exception):
 	pass
 
 
+class terminal_unsupported(Exception):
+	"""Raised when a Unix terminal (pty) based feature is requested on a platform that does not provide one (Windows)."""
+
+	pass
+
+
 class sicken_agent:
 	PROCESS_UNKNOWN_DESCRIPTION="The agent has no process with the given process_uuid. It was probably never spawned or the agent has been restarted since it was spawned."
+
+	SPAWN_PROCESS_UNSUPPORTED_DESCRIPTION=(
+		"The spawn_process tool is unavailable on this agent - it is running on Windows, "
+		"where the Unix terminal (pty) mechanics spawn_process is based on do not exist. "
+		"No process was spawned. Use the execute_command tool instead to run this command."
+	)
+	TERMINAL_UNSUPPORTED_DESCRIPTION=(
+		"The spawn_process and terminal tools are unavailable on this agent - it is running on Windows, "
+		"where the Unix terminal (pty) mechanics they are based on do not exist. "
+		"No process was spawned, so there is no terminal to look at or send characters to. "
+		"Use the execute_command tool instead to run commands."
+	)
 
 	DEFAULT_RECONNECT=True
 	DEFAULT_RECONNECT_ATTEMPTS=0
@@ -99,8 +129,11 @@ class sicken_agent:
 	DEFAULT_PING_TIMEOUT=10
 	DEFAULT_TERMINAL_COLS=120
 	DEFAULT_TERMINAL_ROWS=70
-	DEFAULT_HOME='/home/sicken'
-	DEFAULT_PATH='/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
+	# HOME and PATH passed to the processes spawned on the agent. The defaults are
+	# platform specific - on Windows they come from the environment of the user
+	# running the agent, on the Unix systems they are the classic values.
+	DEFAULT_HOME=(environ.get('USERPROFILE') or expanduser('~')) if IS_WINDOWS else '/home/sicken'
+	DEFAULT_PATH=environ.get('PATH','') if IS_WINDOWS else '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 
 	SHUTDOWN_PROCESS_GRACE_TIME=5
 	SHUTDOWN_DISCONNECT_GRACE_TIME=5
@@ -151,9 +184,14 @@ class sicken_agent:
 			self._reconnect_delay_max=self._reconnect_delay
 
 		self._session_uuid=str(uuid4())
-		self._session_directory=f'/tmp/sicken_{self._session_uuid}'
+		# gettempdir() gives /tmp on the Unix systems and the user's temporary
+		# directory on Windows - the agent must not assume that /tmp exists.
+		self._session_directory=join(gettempdir(), f'sicken_{self._session_uuid}')
 		makedirs(self._session_directory, exist_ok=True)
 		chdir(self._session_directory)
+
+		if not TERMINAL_SUPPORTED:
+			self._log.warning(f'spawn_process and the terminal tools are unavailable on this platform ({system()}) - they are based on the Unix terminal (pty) mechanics. The LLM will be told to use execute_command instead.')
 
 		self._log.success('Agent sicken-agent initialised successfully')
 
@@ -248,15 +286,39 @@ class sicken_agent:
 			self._log.warning(f'Failed to register with the agent server: {exception}')
 
 
+	def _send_terminal_unsupported_error(self, process_uuid, command=None, status_description=None):
+		status_description=status_description if status_description else self.TERMINAL_UNSUPPORTED_DESCRIPTION
+
+		self._log.warning(f'Rejecting a terminal tool request - the platform does not support the Unix terminal (pty) mechanics. process_uuid: {process_uuid}, command: {command}')
+		self._send_process_error(
+			process_uuid=process_uuid,
+			command=command,
+			status_description=status_description
+			)
+
 	def spawn_process(self, data):
 		process_uuid=data['process_uuid']
 		command=data['command']
+
+		if not TERMINAL_SUPPORTED:
+			self._send_terminal_unsupported_error(
+				process_uuid=process_uuid,
+				command=command,
+				status_description=self.SPAWN_PROCESS_UNSUPPORTED_DESCRIPTION
+				)
+			return
 
 		self._log.info(f'Spawning new process. process_uuid: {process_uuid}, command: {command}')
 		try:
 			self._spawn_process(
 				process_uuid=process_uuid,
 				cmd=command
+				)
+		except terminal_unsupported:
+			self._send_terminal_unsupported_error(
+				process_uuid=process_uuid,
+				command=command,
+				status_description=self.SPAWN_PROCESS_UNSUPPORTED_DESCRIPTION
 				)
 		except Exception as exception:
 			self._log.exception(f'Failed to spawn the process. process_uuid: {process_uuid}, command: {command}')
@@ -267,6 +329,9 @@ class sicken_agent:
 				)
 
 	def _spawn_process(self,process_uuid, cmd):
+		if not TERMINAL_SUPPORTED:
+			raise terminal_unsupported(self.SPAWN_PROCESS_UNSUPPORTED_DESCRIPTION)
+
 		cols=int(self._cfg('terminal','cols',self.DEFAULT_TERMINAL_COLS))
 		rows=int(self._cfg('terminal','rows',self.DEFAULT_TERMINAL_ROWS))
 
@@ -343,6 +408,10 @@ class sicken_agent:
 		process_uuid=data['process_uuid']
 		characters_string=data['characters_string']
 
+		if not TERMINAL_SUPPORTED:
+			self._send_terminal_unsupported_error(process_uuid=process_uuid)
+			return
+
 		with self._processes_lock:
 			process=self._processes.get(process_uuid)
 
@@ -389,6 +458,10 @@ class sicken_agent:
 
 	def process_terminal_snapshot_request(self, data):
 		process_uuid=data['process_uuid']
+
+		if not TERMINAL_SUPPORTED:
+			self._send_terminal_unsupported_error(process_uuid=process_uuid)
+			return
 
 		with self._processes_lock:
 			process=self._processes.get(process_uuid)
@@ -580,8 +653,15 @@ class sicken_agent:
 				except Exception:
 					pass
 
+			pty_master_fd=process.get('pty_master_fd')
+
+			# a process spawned on a platform without the pty mechanics has no
+			# master fd to close
+			if pty_master_fd is None:
+				continue
+
 			try:
-				close(process['pty_master_fd'])
+				close(pty_master_fd)
 			except Exception:
 				pass
 
@@ -683,7 +763,8 @@ class sicken_agent:
 
 	def start(self):
 		self._install_signal_handlers()
-		self.terminal_updater_thread()
+		if TERMINAL_SUPPORTED:
+			self.terminal_updater_thread()
 		self.ping()
 
 		try:
