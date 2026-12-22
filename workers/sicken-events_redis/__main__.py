@@ -180,7 +180,7 @@ class Events:
 						time=datetime.now()
 
 						if message['event_name'] != 'logs' and message['event_name']!='gui_logs':
-							self._log.info(f'Received event {event_uuid} {message["event_name"]} from the worker {message["event_source"]} to the queue {destination["event_destination"]}. session_key: {message['event_session_key']}. routing_key: {message['event_routing_key']}')
+							self._log.info(f'Received event {event_uuid} {message["event_name"]} from the worker {message["event_source"]} to the queue {destination["event_destination"]}. session_key: {message["event_session_key"]}. routing_key: {message["event_routing_key"]}')
 
 						self._add_metric(
 							event_uuid=event_uuid,

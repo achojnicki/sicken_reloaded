@@ -93,7 +93,7 @@ class DeepSeek_LLM_Commands:
 	def _scrape_handler(self, message):
 		scrape_uuid=message['scrape_uuid']
 
-		self._log.success(f'Received a scrape request\'s response. scrape_uuid: {message['scrape_uuid']}, scrape_url:{message['scrape_url']}, scrape_status: {message['scrape_status']}')
+		self._log.success(f'Received a scrape request\'s response. scrape_uuid: {message["scrape_uuid"]}, scrape_url:{message["scrape_url"]}, scrape_status: {message["scrape_status"]}')
 
 		with self._scrapes_lock:
 			if scrape_uuid in self._scrapes:
@@ -108,7 +108,7 @@ class DeepSeek_LLM_Commands:
 	def _search_handler(self, message):
 		search_uuid=message['search_uuid']
 
-		self._log.success(f'Received a search request\'s response. search_uuid: {message['search_uuid']}, search_query:{message['search_query']}')
+		self._log.success(f'Received a search request\'s response. search_uuid: {message["search_uuid"]}, search_query:{message["search_query"]}')
 
 		with self._searches_lock:
 			if search_uuid in self._searches:
@@ -123,7 +123,7 @@ class DeepSeek_LLM_Commands:
 	def _command_handler(self, message):
 		command_uuid=message['command_uuid']
 
-		self._log.success(f'Received a command execution request\'s response. command_uuid: {message['command_uuid']}, status:{message['status']}')
+		self._log.success(f'Received a command execution request\'s response. command_uuid: {message["command_uuid"]}, status:{message["status"]}')
 
 
 		with self._commands_lock:
@@ -139,7 +139,7 @@ class DeepSeek_LLM_Commands:
 	def _snapshot_handler(self, message):
 		process_uuid=message['process_uuid']
 
-		self._log.success(f'Received a terminal snapshot request\'s response. process_uuid: {message['process_uuid']}')
+		self._log.success(f'Received a terminal snapshot request\'s response. process_uuid: {message["process_uuid"]}')
 
 
 		with self._processes_lock:
@@ -1055,7 +1055,7 @@ class DeepSeek_LLM_Commands:
 
 	def _response_request(self, message):
 		try:		
-			self._log.info(f'Received response request. chat_uuid: {message['chat_uuid']},')
+			self._log.info(f'Received response request. chat_uuid: {message["chat_uuid"]},')
 			
 
 			if message:
