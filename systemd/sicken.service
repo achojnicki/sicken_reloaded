@@ -6,13 +6,13 @@
 
 [Unit]
 Description=Sicken-Concurrent
-After=network.target nss-lookup.target mongod.service redis-server.service
+After=network.target nss-lookup.target mongod.service redis-server.service vboxhostonly.service
 
 [Service]
 Type=forking
-PIDFile=/opt/sicken/sicken-concurrent.pid
-ExecStart=/opt/sicken/bin/sicken-concurrent
-ExecStop=-/sbin/start-stop-daemon --quiet --stop --retry TERM/30/QUIT/5 --pidfile /opt/sicken/sicken-concurrent.pid
+PIDFile=/opt/sicken_reloaded/sicken-concurrent.pid
+ExecStart=python3.11 /opt/sicken_reloaded
+ExecStop=-/sbin/start-stop-daemon --quiet --stop --retry TERM/30/QUIT/5 --pidfile /opt/sicken_reloaded/sicken-concurrent.pid
 TimeoutStopSec=35
 
 [Install]
